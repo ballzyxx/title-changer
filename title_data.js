@@ -125,7 +125,10 @@ function isEventApplyId(applyId) {
 }
 
 const ANIMATED_APPLY_SKIP = new Set([999]);
-const ANIMATED_APPLY_SEED = new Set([540001, 540002, 800000]);
+const ANIMATED_APPLY_SEED = new Set([
+    540001, 540002, 800000,
+    53000, 510039, 510050, 510057, 510066, 510077,
+]);
 const BLANK_APPLY_IDS = new Set([
     540007, 540015, 540017, 540019, 540021, 540023, 540052, 540057,
     550108, 550109, 550295, 550300,
@@ -173,6 +176,18 @@ function applyIdOfTitle(t) {
     return Number.isFinite(id) ? id : null;
 }
 
+function looksLikeJunkFxName(name) {
+    const n = String(name || '').trim();
+    if (!n) return true;
+    if (/^(win as |level$|southern arun$)/i.test(n)) return true;
+    if (/unique title\.?\s*colou?r:/i.test(n)) return true;
+    if (/leaderboard/i.test(n)) return true;
+    if (/if shown/i.test(n)) return true;
+    if (n.length > 42) return true;
+    if (/^(find |defeat |achieve |climb |caught |place on |read |first place)/i.test(n)) return true;
+    return false;
+}
+
 function collectAnimatedApplyIds(titles, extraIds) {
     const ids = new Set(ANIMATED_APPLY_SEED);
     for (const id of extraIds || []) {
@@ -183,10 +198,13 @@ function collectAnimatedApplyIds(titles, extraIds) {
     for (const t of titles || []) {
         if (!t || t.kind !== 'title') continue;
         const aid = Number(t.applyId);
-        if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid)) continue;
+        if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) continue;
         if (!byApply.has(aid)) byApply.set(aid, []);
         byApply.get(aid).push(t);
         if (looksAnimatedName(t.name)) ids.add(aid);
+        const suf = Number(t.id) % 1000;
+        // Retail/Asura animated nameplates live on the 101 (yellow) and 201 (orange) strings.
+        if ((suf === 101 || suf === 201) && !looksLikeJunkFxName(t.name)) ids.add(aid);
     }
     for (const [aid, rows] of byApply) {
         if (BLANK_APPLY_IDS.has(aid)) continue;
@@ -1343,7 +1361,9 @@ async function fetchTitlesFromDataCenter(mod) {
     }
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
-    markAnimatedTitles(enriched);
+    let extraAnimated = [];
+    try { extraAnimated = await discoverAnimatedApplyIds(mod); } catch (_) {}
+    markAnimatedTitles(enriched, extraAnimated);
     if (titleIndex.ids.size) saveTitleDataIndex(titleIndex.ids, titleApplyMap);
     setApplyMap(rebuildApplyMapFromTitles(enriched));
     try { saveTitlesToFile(enriched); } catch (_) {}

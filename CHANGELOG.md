@@ -1,5 +1,13 @@
 # Title Changer — Changelog
 
+## 2.7.2 (2026-08-23)
+
+### Fixed
+- **Asura Rare / animated titles** — retail animated nameplates (`xxx101` / `xxx201`: Void Emperor, Bloody God, FLAME of WILL, anniversary, …) are Rare again. Auto-detect no longer only looks for Agaia Ace/Colosseum ids
+- **Refresh from server** also scans TitleData for FX so Rare fills in on the same click
+- Grand Champion event nameplates stay listed in Rare; Leaflet-style event junk stays hidden
+
+---
 ## 2.7 (2026-08-23)
 
 Version label set to 2.7.
