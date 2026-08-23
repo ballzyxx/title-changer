@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.0 (2026-08-23)
+
+Renumbered to 2.0.
+
+---
+
 ## 3.34 (2026-08-23)
 
 ### Fixed
