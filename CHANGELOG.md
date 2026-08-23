@@ -1,5 +1,12 @@
 # Title Changer — Changelog
 
+## 2.1 (2026-08-23)
+
+### Fixed
+- Auto-update hashes now match GitHub downloads (Windows line endings)
+
+---
+
 ## 2.0 (2026-08-23)
 
 Renumbered to 2.0.
