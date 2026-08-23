@@ -151,6 +151,7 @@ const ANIMATED_APPLY_SEED = new Set([
 /** Unique-color plates (gold/yellow 101) with no nameplate FX — Bloody God, Void Emperor, … */
 const UNIQUE_COLOR_APPLY_IDS = new Set([
     53000, 510039, 510050, 510057, 510066, 510077,
+    99323, 99324,
 ]);
 const BLANK_APPLY_IDS = new Set([
     540007, 540015, 540017, 540019, 540021, 540023, 540052, 540057,
@@ -307,7 +308,6 @@ function isGoldTitle(t) {
 
 function displayRarity(t, titles) {
     if (isAnimatedTitle(t, titles)) return 'Rare';
-    if (t && Number(t.id) % 1000 === 411) return 'Rare';
     return 'Common';
 }
 
@@ -1531,7 +1531,7 @@ function reclassifyTitleRarity(t, titles) {
         changed = true;
     }
 
-    if (t.kind === 'title' && suf === 411 && t.rarity !== 'Very Rare') {
+    if (t.kind === 'title' && suf === 411 && !UNIQUE_COLOR_APPLY_IDS.has(aid) && t.rarity !== 'Very Rare') {
         t.rarity = 'Very Rare';
         t.color = 'red';
         t.hex = hexForColor('red');

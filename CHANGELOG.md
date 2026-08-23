@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.7 (2026-08-23)
+
+### Fixed
+- **Dead 411 plates** — End of the Binding Curse (`99323`) and Curse Breaker (`99324`) have no FX, so they are no longer listed in Rare
+
+---
 ## 2.7.6 (2026-08-23)
 
 ### Fixed
