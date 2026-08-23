@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.3 (2026-08-23)
+
+### Fixed
+- **Deep scan for shiny plates** — Rare now includes red `xxx411` titles (Crownbreaker, Unleashed, Shandra's Bane, …) and battleground Champion plates, not only yellow `xxx101` / Grand Champion
+
+---
 ## 2.7.2 (2026-08-23)
 
 ### Fixed

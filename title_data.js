@@ -158,7 +158,7 @@ function rememberBlankApplyId(applyId) {
 loadBlankApplyIds();
 const TITLE_FX_ATTR = /effect|fx|anim|style|particle|aura|shader|resource|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate/i;
 const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
-const ANIMATED_NAME_PARTIAL_RE = /\bgrand champion\b|\bcolosseum champion\b/i;
+const ANIMATED_NAME_PARTIAL_RE = /\bgrand champion\b|\bcolosseum champion\b|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
 const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
 const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
 
@@ -180,6 +180,7 @@ function looksLikeJunkFxName(name) {
     const n = String(name || '').trim();
     if (!n) return true;
     if (/^(win as |level$|southern arun$)/i.test(n)) return true;
+    if (/collection_title/i.test(n)) return true;
     if (/unique title\.?\s*colou?r:/i.test(n)) return true;
     if (/leaderboard/i.test(n)) return true;
     if (/if shown/i.test(n)) return true;
@@ -203,8 +204,12 @@ function collectAnimatedApplyIds(titles, extraIds) {
         byApply.get(aid).push(t);
         if (looksAnimatedName(t.name)) ids.add(aid);
         const suf = Number(t.id) % 1000;
-        // Retail/Asura animated nameplates live on the 101 (yellow) and 201 (orange) strings.
-        if ((suf === 101 || suf === 201) && !looksLikeJunkFxName(t.name)) ids.add(aid);
+        // Shiny nameplates: 101 yellow, 201 orange, 411 red (Crownbreaker, Unleashed, …).
+        if ((suf === 101 || suf === 201 || suf === 411) && !looksLikeJunkFxName(t.name)) ids.add(aid);
+        // Battleground Champion plates (2nd) use suffix 5, not 101.
+        if (suf === 5 && isEventApplyId(aid) && /\bchampion\b/i.test(String(t.name || '')) && !looksLikeJunkFxName(t.name)) {
+            ids.add(aid);
+        }
     }
     for (const [aid, rows] of byApply) {
         if (BLANK_APPLY_IDS.has(aid)) continue;
