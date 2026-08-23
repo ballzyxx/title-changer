@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.6 (2026-08-23)
+
+### Fixed
+- **Rare is FX-only** — unique-color plates with no animation (Bloody God, Void Emperor, FLAME of WILL, anniversary, Treasure Hunter, dungeon 1st-place uniques) are no longer listed as Rare. Suffix `101`/`201` is gold/yellow color, not a nameplate effect
+
+---
 ## 2.7.5 (2026-08-23)
 
 ### Changed

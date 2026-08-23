@@ -147,6 +147,9 @@ function isEventApplyId(applyId) {
 const ANIMATED_APPLY_SKIP = new Set([999]);
 const ANIMATED_APPLY_SEED = new Set([
     540001, 540002, 800000,
+]);
+/** Unique-color plates (gold/yellow 101) with no nameplate FX — Bloody God, Void Emperor, … */
+const UNIQUE_COLOR_APPLY_IDS = new Set([
     53000, 510039, 510050, 510057, 510066, 510077,
 ]);
 const BLANK_APPLY_IDS = new Set([
@@ -178,7 +181,7 @@ function rememberBlankApplyId(applyId) {
 loadBlankApplyIds();
 const TITLE_FX_ATTR = /effect|fx|anim|style|particle|aura|shader|resource|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate/i;
 const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
-const ANIMATED_NAME_PARTIAL_RE = /\bgrand champion\b|\bcolosseum champion\b|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
+const ANIMATED_NAME_PARTIAL_RE = /^(skyring|fraywind|stronghold|shore hold) grand champion$|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
 const GREEN_EVENT_NAME_RE = /^(leaflet|easter bunny|wonder of winter|mad hazard|summer time|outshining the queen|queen slayer|bloody retribution|revenge of the azart|lord of the oceans|master of the seas|conqueror of the abyss|whisper of the abyss)$/i;
 const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
 const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
@@ -216,28 +219,25 @@ function collectAnimatedApplyIds(titles, extraIds) {
     for (const key of Object.keys(KNOWN_EVENT_APPLY_LINKS)) ids.add(Number(key));
     for (const id of extraIds || []) {
         const n = Number(id);
-        if (Number.isFinite(n) && n > 0 && !ANIMATED_APPLY_SKIP.has(n)) ids.add(n);
+        if (!Number.isFinite(n) || n <= 0) continue;
+        if (ANIMATED_APPLY_SKIP.has(n) || UNIQUE_COLOR_APPLY_IDS.has(n) || BLANK_APPLY_IDS.has(n)) continue;
+        ids.add(n);
     }
-    const byApply = new Map();
     for (const t of titles || []) {
         if (!t || t.kind !== 'title') continue;
         const aid = Number(t.applyId);
         if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) continue;
-        if (!byApply.has(aid)) byApply.set(aid, []);
-        byApply.get(aid).push(t);
-        if (looksAnimatedName(t.name)) ids.add(aid);
+        if (UNIQUE_COLOR_APPLY_IDS.has(aid)) continue;
+        if (looksAnimatedName(t.name) && !looksLikeJunkFxName(t.name)) ids.add(aid);
         const suf = Number(t.id) % 1000;
-        // Shiny nameplates: 101 yellow, 201 orange, 411 red (Crownbreaker, Unleashed, …).
-        if ((suf === 101 || suf === 201 || suf === 411) && !looksLikeJunkFxName(t.name)) ids.add(aid);
-        // Battleground Champion plates (2nd) use suffix 5, not 101.
+        // Real FX plates on Asura are red 411 (Crownbreaker, Unleashed, …).
+        // Suffix 101/201 is unique gold/yellow color only — Bloody God does nothing.
+        if (suf === 411 && !looksLikeJunkFxName(t.name)) ids.add(aid);
         if (suf === 5 && isEventApplyId(aid) && /\bchampion\b/i.test(String(t.name || '')) && !looksLikeJunkFxName(t.name)) {
             ids.add(aid);
         }
     }
-    for (const [aid, rows] of byApply) {
-        if (BLANK_APPLY_IDS.has(aid)) continue;
-        if (rows.some((row) => LEADERBOARD_FIRST_RE.test(String(row.name || '')))) ids.add(aid);
-    }
+    for (const id of UNIQUE_COLOR_APPLY_IDS) ids.delete(id);
     ids.delete(999);
     return ids;
 }
@@ -290,10 +290,11 @@ function isAnimatedTitle(t, titles) {
     if (isBlankNameplateTitle(t)) return false;
     const aid = applyIdOfTitle(t);
     if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) return false;
-    if (t.animated === true || ANIMATED_APPLY_SEED.has(aid)) return true;
-    if (looksAnimatedName(t.name)) return true;
-    if (!titles || !titles.length) return false;
-    return animatedApplyIdSet(titles).has(aid);
+    if (UNIQUE_COLOR_APPLY_IDS.has(aid)) return false;
+    if (titles && titles.length) return animatedApplyIdSet(titles).has(aid);
+    if (ANIMATED_APPLY_SEED.has(aid)) return true;
+    if (looksAnimatedName(t.name) && !looksLikeJunkFxName(t.name)) return true;
+    return t.animated === true;
 }
 
 function isGoldTitle(t) {
@@ -337,9 +338,10 @@ function markAnimatedTitles(titles, extraIds) {
 
 function isAnimatedApplyId(applyId, titles) {
     const aid = Number(applyId);
-    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid)) return false;
+    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || UNIQUE_COLOR_APPLY_IDS.has(aid)) return false;
+    if (titles && titles.length) return animatedApplyIdSet(titles).has(aid);
     if (ANIMATED_APPLY_SEED.has(aid)) return true;
-    return animatedApplyIdSet(titles).has(aid);
+    return false;
 }
 
 async function discoverAnimatedApplyIds(mod) {
@@ -348,7 +350,7 @@ async function discoverAnimatedApplyIds(mod) {
     for (const entry of rows) {
         const attrs = entry.attributes || {};
         const id = Number(attrs.id);
-        if (!Number.isFinite(id) || id <= 0 || ANIMATED_APPLY_SKIP.has(id)) continue;
+        if (!Number.isFinite(id) || id <= 0 || ANIMATED_APPLY_SKIP.has(id) || UNIQUE_COLOR_APPLY_IDS.has(id)) continue;
         let hit = false;
         for (const [key, val] of Object.entries(attrs)) {
             if (key === 'id' || !TITLE_FX_ATTR.test(key)) continue;
@@ -1494,6 +1496,17 @@ function reclassifyTitleRarity(t, titles) {
             t.animated = false;
             changed = true;
         }
+    } else if (t.kind === 'title' && UNIQUE_COLOR_APPLY_IDS.has(aid)) {
+        if (t.animated === true || t.rarity === 'Rare' || t.rarity === 'Special') {
+            t.animated = false;
+            t.rarity = 'Common';
+            changed = true;
+        }
+        if (suf === 101 && t.color !== 'yellow') {
+            t.color = 'yellow';
+            t.hex = hexForColor('yellow');
+            changed = true;
+        }
     } else if (t.kind === 'title' && isAnimatedTitle(t, titles)) {
         if (t.rarity !== 'Rare' || t.color !== 'red' || t.hex !== hexForColor('red')) {
             t.rarity = 'Rare';
@@ -1549,9 +1562,9 @@ function hydrateTitlesCache(titles) {
     const bound = bindKnownEventTitles(titles);
     const index = loadTitleDataIndex();
     if (index && index.ids.size) applyTitleDataIndexToTitles(titles, index.ids, index.stringMap);
+    const animated = markAnimatedTitles(titles);
     const rarityChanged = reclassifyTitlesCache(titles);
     const emptied = stripEmptyTitles(titles);
-    const animated = markAnimatedTitles(titles);
     if (bound || rarityChanged || emptied || animated.changed) {
         try { saveTitlesToFile(titles); } catch (_) {}
     }
