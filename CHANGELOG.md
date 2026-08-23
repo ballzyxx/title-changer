@@ -1,5 +1,12 @@
 # Title Changer — Changelog
 
+## 3.33 (2026-08-23)
+
+### Fixed
+- **Refresh from server** no longer errors on the first click (`UNKNOWN: unknown error, open titles.json`) — Windows was locking the file because it was written twice in a row
+
+---
+
 ## 3.32 (2026-08-23)
 
 ### Added

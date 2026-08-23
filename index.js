@@ -1,6 +1,14 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
+const FACTORY_RESET_FLAG = path.join(__dirname, '.factory-reset');
+const LOCAL_CACHE_FILES = [
+    'learned-apply.json',
+    'titles-server.json',
+    'title-data-ids.json',
+    'blank-apply-ids.json',
+];
 delete require.cache[require.resolve('./relay_registry')];
 require('./relay_registry');
 delete require.cache[require.resolve('./title_data')];
@@ -60,6 +68,35 @@ module.exports = function TitleChanger(mod) {
     if (!cfg.perCharacter || typeof cfg.perCharacter !== 'object') cfg.perCharacter = {};
     if (typeof cfg.sortBy !== 'string') cfg.sortBy = 'id';
 
+    function wipeLocalCaches() {
+        for (const name of LOCAL_CACHE_FILES) {
+            try { fs.unlinkSync(path.join(__dirname, name)); } catch (_) {}
+        }
+    }
+
+    function applyFactorySettings() {
+        const fresh = {
+            desiredTitle: null,
+            uiWidth: DEFAULTS.uiWidth,
+            uiHeight: DEFAULTS.uiHeight,
+            uiX: null,
+            uiY: null,
+            online: true,
+            syncServer: null,
+            favorites: [],
+            recent: [],
+            perCharacter: {},
+            sortBy: 'id',
+        };
+        for (const k of Object.keys(DEFAULTS)) cfg[k] = fresh[k];
+        desiredTitle = null;
+        currentCharacterName = null;
+        wipeLocalCaches();
+        try {
+            if (typeof mod.saveSettings === 'function') mod.saveSettings();
+        } catch (_) {}
+    }
+
     let currentCharacterName = null;
     let currentSyncStatus = cfg.online === false ? 'disabled' : 'disconnected';
 
@@ -68,6 +105,13 @@ module.exports = function TitleChanger(mod) {
         desiredTitle = titleData.normalizeStoredApplyId(desiredTitle);
         cfg.desiredTitle = desiredTitle;
     }
+
+    try {
+        if (fs.existsSync(FACTORY_RESET_FLAG)) {
+            applyFactorySettings();
+            try { fs.unlinkSync(FACTORY_RESET_FLAG); } catch (_) {}
+        }
+    } catch (_) {}
 
     let myGameId = null;
     let myTitleCount = 0;
@@ -823,6 +867,13 @@ module.exports = function TitleChanger(mod) {
                 mod.command.message(`Title Changer v${MOD_VERSION}`);
                 break;
 
+            case 'reset':
+                applyFactorySettings();
+                log('Settings reset to first-install defaults.');
+                broadcastUiState();
+                broadcastTitles();
+                break;
+
             case 'connect':
                 if (titleSync) titleSync.connect(false);
                 else log('Online sync unavailable.');
@@ -976,7 +1027,7 @@ module.exports = function TitleChanger(mod) {
                     save();
                 }
             }
-            titleData.saveTitlesToFile(updated);
+            try { titleData.saveTitlesToFile(updated); } catch (_) {}
             broadcastTitles();
             const server = updated.server || titleData.getConnectedServer(mod);
             const where = server?.name && server.name !== 'unknown'

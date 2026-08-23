@@ -942,8 +942,37 @@ function loadTitlesFromFile() {
     }
 }
 
+function sleepSync(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { /* Windows file locks need a brief pause */ }
+}
+
+function isRetryableFsError(err) {
+    const code = err && err.code;
+    return code === 'UNKNOWN' || code === 'EBUSY' || code === 'EPERM' || code === 'EACCES';
+}
+
 function saveTitlesToFile(titles) {
-    fs.writeFileSync(TITLES_PATH, JSON.stringify(titles));
+    const payload = JSON.stringify(titles);
+    const tmp = `${TITLES_PATH}.tmp`;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+            fs.writeFileSync(tmp, payload);
+            fs.copyFileSync(tmp, TITLES_PATH);
+            try { fs.unlinkSync(tmp); } catch (_) {}
+            return;
+        } catch (err) {
+            lastErr = err;
+            if (!isRetryableFsError(err)) {
+                try { fs.unlinkSync(tmp); } catch (_) {}
+                throw err;
+            }
+            sleepSync(40 * (attempt + 1));
+        }
+    }
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    throw lastErr;
 }
 
 function extractGradeMap(achievements) {
@@ -1317,8 +1346,8 @@ async function fetchTitlesFromDataCenter(mod) {
     markAnimatedTitles(enriched);
     if (titleIndex.ids.size) saveTitleDataIndex(titleIndex.ids, titleApplyMap);
     setApplyMap(rebuildApplyMapFromTitles(enriched));
-    saveTitlesToFile(enriched);
-    saveTitlesServerMeta(server);
+    try { saveTitlesToFile(enriched); } catch (_) {}
+    try { saveTitlesServerMeta(server); } catch (_) {}
     enriched.server = server;
     return enriched;
 }
