@@ -1,5 +1,13 @@
 # Title Changer — Changelog
 
+## 3.34 (2026-08-23)
+
+### Fixed
+- Window position is restored when you reopen the GUI (Windows was firing a fake move on open and overwriting the last spot)
+- GUI can be resized; size is saved with position
+
+---
+
 ## 3.33 (2026-08-23)
 
 ### Fixed

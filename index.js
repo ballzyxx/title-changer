@@ -119,6 +119,7 @@ module.exports = function TitleChanger(mod) {
     let uiWindow = null;
     let uiHotkeyRegistered = false;
     let uiResizeSaveTimer = null;
+    let uiGeometryReady = false;
     let titlesCache = titleData.loadTitlesFromFile();
     titleData.hydrateTitlesCache(titlesCache);
     if (typeof titleData.markAnimatedTitles === 'function') {
@@ -1092,16 +1093,20 @@ module.exports = function TitleChanger(mod) {
     }
 
     function persistUiGeometry() {
+        if (!uiGeometryReady) return;
         if (!uiWindow || uiWindow.isDestroyed()) return;
         const bounds = uiWindow.getBounds();
-        if (bounds.width < 380 || bounds.height < 480) return;
-        cfg.uiWidth = bounds.width;
-        cfg.uiHeight = bounds.height;
+        if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return;
         cfg.uiX = bounds.x;
         cfg.uiY = bounds.y;
+        if (bounds.width >= 320 && bounds.height >= 400) {
+            cfg.uiWidth = bounds.width;
+            cfg.uiHeight = bounds.height;
+        }
     }
 
     function schedulePersistUiGeometry() {
+        if (!uiGeometryReady) return;
         if (uiResizeSaveTimer) {
             try { mod.clearTimeout(uiResizeSaveTimer); } catch (_) {}
         }
@@ -1110,6 +1115,43 @@ module.exports = function TitleChanger(mod) {
             persistUiGeometry();
             save();
         }, 250);
+    }
+
+    function savedUiBounds() {
+        const bounds = {
+            width: Math.max(320, Number(cfg.uiWidth) || DEFAULTS.uiWidth),
+            height: Math.max(400, Number(cfg.uiHeight) || DEFAULTS.uiHeight),
+        };
+        if (Number.isFinite(cfg.uiX) && Number.isFinite(cfg.uiY)) {
+            bounds.x = Math.round(cfg.uiX);
+            bounds.y = Math.round(cfg.uiY);
+        }
+        return bounds;
+    }
+
+    function clampUiBoundsToScreen(electron, bounds) {
+        const screen = electron && electron.screen;
+        if (!screen || bounds.x === undefined) return bounds;
+        const onScreen = screen.getAllDisplays().some((display) => {
+            const area = display.workArea;
+            return bounds.x < area.x + area.width - 80
+                && bounds.y < area.y + area.height - 80
+                && bounds.x + bounds.width > area.x + 80
+                && bounds.y + bounds.height > area.y + 80;
+        });
+        if (onScreen) return bounds;
+        const area = screen.getPrimaryDisplay().workArea;
+        return Object.assign({}, bounds, {
+            x: area.x + Math.max(0, Math.round((area.width - bounds.width) / 2)),
+            y: area.y + Math.max(0, Math.round((area.height - bounds.height) / 2)),
+        });
+    }
+
+    function applySavedUiBounds(electron, win) {
+        if (!win || win.isDestroyed()) return;
+        let bounds = savedUiBounds();
+        bounds = clampUiBoundsToScreen(electron, bounds);
+        try { win.setBounds(bounds); } catch (_) {}
     }
 
     function toggleUi() {
@@ -1127,13 +1169,17 @@ module.exports = function TitleChanger(mod) {
             return;
         }
 
-        const { BrowserWindow, ipcMain, screen } = electron;
+        const { BrowserWindow, ipcMain } = electron;
+        uiGeometryReady = false;
+        const saved = savedUiBounds();
         const winOpts = {
-            width: Math.max(380, Number(cfg.uiWidth) || DEFAULTS.uiWidth),
-            height: Math.max(480, Number(cfg.uiHeight) || DEFAULTS.uiHeight),
-            minWidth: 380,
-            minHeight: 480,
+            width: saved.width,
+            height: saved.height,
+            minWidth: 320,
+            minHeight: 400,
             resizable: true,
+            maximizable: true,
+            thickFrame: true,
             show: false,
             alwaysOnTop: true,
             title: 'Title Changer',
@@ -1144,28 +1190,26 @@ module.exports = function TitleChanger(mod) {
                 sandbox: false,
             },
         };
-
-        if (Number.isFinite(cfg.uiX) && Number.isFinite(cfg.uiY)) {
-            winOpts.x = Math.round(cfg.uiX);
-            winOpts.y = Math.round(cfg.uiY);
+        if (saved.x !== undefined) {
+            winOpts.x = saved.x;
+            winOpts.y = saved.y;
         }
 
         uiWindow = new BrowserWindow(winOpts);
+        try {
+            uiWindow.setResizable(true);
+            uiWindow.setMaximizable(true);
+            uiWindow.setMinimumSize(320, 400);
+        } catch (_) {}
+        applySavedUiBounds(electron, uiWindow);
 
-        if (Number.isFinite(cfg.uiX) && Number.isFinite(cfg.uiY) && screen) {
-            const bounds = uiWindow.getBounds();
-            const onScreen = screen.getAllDisplays().some((display) => {
-                const area = display.workArea;
-                return bounds.x < area.x + area.width - 80
-                    && bounds.y < area.y + area.height - 80
-                    && bounds.x + bounds.width > area.x + 80
-                    && bounds.y + bounds.height > area.y + 80;
-            });
-            if (!onScreen) uiWindow.center();
-        }
         uiWindow.removeMenu();
         uiWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
-        uiWindow.once('ready-to-show', () => uiWindow.show());
+        uiWindow.once('ready-to-show', () => {
+            applySavedUiBounds(electron, uiWindow);
+            uiWindow.show();
+            uiGeometryReady = true;
+        });
 
         const onRequestState = () => {
             if (uiWindow && !uiWindow.isDestroyed()) {
@@ -1265,6 +1309,7 @@ module.exports = function TitleChanger(mod) {
 
         uiWindow.on('resize', schedulePersistUiGeometry);
         uiWindow.on('move', schedulePersistUiGeometry);
+        uiWindow.on('moved', schedulePersistUiGeometry);
         uiWindow.on('close', () => {
             persistUiGeometry();
             save();
@@ -1288,6 +1333,7 @@ module.exports = function TitleChanger(mod) {
             ipcMain.removeListener('tc-export-favorites', onExportFavorites);
             ipcMain.removeListener('tc-import-favorites', onImportFavorites);
             ipcMain.removeListener('tc-copy-nearby', onCopyNearby);
+            uiGeometryReady = false;
             uiWindow = null;
         });
     }
