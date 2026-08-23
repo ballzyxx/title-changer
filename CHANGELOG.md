@@ -1,5 +1,10 @@
 # Title Changer — Changelog
 
+## 2.7 (2026-08-23)
+
+Version label set to 2.7.
+
+---
 ## 2.0 (2026-08-23)
 
 Version label set to 2.0.
