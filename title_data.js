@@ -54,8 +54,28 @@ const TITLE_APPLY_SUFFIXES = new Set([1, 5, 101, 201, 411, 501]);
 /** Packet apply id → StrSheet string id for event titles when TitleData is unavailable. */
 const KNOWN_EVENT_APPLY_LINKS = {
     99300: { stringIds: [99124618], name: 'Leaflet' },
+    99301: { stringIds: [99124600], name: 'Outshining the Queen' },
+    99302: { stringIds: [99124601], name: 'Queen Slayer' },
+    99303: { stringIds: [99124602], name: 'Bloody Retribution' },
+    99304: { stringIds: [99124620], name: 'Wonder of Winter' },
+    99305: { stringIds: [99124603], name: 'Revenge of the Azart' },
     99306: { stringIds: [99124632], name: 'Easter Bunny' },
+    99307: { stringIds: [99124638], name: 'Lord of the Oceans' },
+    99308: { stringIds: [99124639], name: 'Master of the Seas' },
+    99309: { stringIds: [99124640], name: 'Conqueror of the Abyss' },
+    99310: { stringIds: [99124641], name: 'Whisper of the Abyss' },
+    99311: { stringIds: [99124634], name: 'Mad Hazard' },
+    99312: { stringIds: [99124636], name: 'Summer Time' },
 };
+
+/** Asura custom event plates with green nameplate FX (red 411 plates start at 99315). */
+const GREEN_EVENT_APPLY_MIN = 99300;
+const GREEN_EVENT_APPLY_MAX = 99314;
+
+function isGreenEventApplyId(applyId) {
+    const aid = Number(applyId);
+    return Number.isFinite(aid) && aid >= GREEN_EVENT_APPLY_MIN && aid <= GREEN_EVENT_APPLY_MAX;
+}
 
 const STRING_REF_ATTRS = [
     'stringId', 'nameStringId', 'titleStringId', 'strId', 'title',
@@ -159,13 +179,14 @@ loadBlankApplyIds();
 const TITLE_FX_ATTR = /effect|fx|anim|style|particle|aura|shader|resource|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate/i;
 const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
 const ANIMATED_NAME_PARTIAL_RE = /\bgrand champion\b|\bcolosseum champion\b|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
+const GREEN_EVENT_NAME_RE = /^(leaflet|easter bunny|wonder of winter|mad hazard|summer time|outshining the queen|queen slayer|bloody retribution|revenge of the azart|lord of the oceans|master of the seas|conqueror of the abyss|whisper of the abyss)$/i;
 const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
 const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
 
 function looksAnimatedName(name) {
     const n = String(name || '').trim();
     if (!n) return false;
-    return ANIMATED_NAME_RE.test(n) || ANIMATED_NAME_PARTIAL_RE.test(n);
+    return ANIMATED_NAME_RE.test(n) || ANIMATED_NAME_PARTIAL_RE.test(n) || GREEN_EVENT_NAME_RE.test(n);
 }
 
 function applyIdOfTitle(t) {
@@ -191,6 +212,8 @@ function looksLikeJunkFxName(name) {
 
 function collectAnimatedApplyIds(titles, extraIds) {
     const ids = new Set(ANIMATED_APPLY_SEED);
+    for (let id = GREEN_EVENT_APPLY_MIN; id <= GREEN_EVENT_APPLY_MAX; id++) ids.add(id);
+    for (const key of Object.keys(KNOWN_EVENT_APPLY_LINKS)) ids.add(Number(key));
     for (const id of extraIds || []) {
         const n = Number(id);
         if (Number.isFinite(n) && n > 0 && !ANIMATED_APPLY_SKIP.has(n)) ids.add(n);
@@ -288,7 +311,10 @@ function displayRarity(t, titles) {
 }
 
 function displayColor(t, titles) {
-    if (displayRarity(t, titles) === 'Rare') return 'red';
+    if (displayRarity(t, titles) === 'Rare') {
+        if (isGreenEventApplyId(applyIdOfTitle(t))) return 'green';
+        return 'red';
+    }
     if (isGoldTitle(t)) return t.color === 'orange' ? 'gold' : (t.color || 'gold');
     return t.color || 'white';
 }
@@ -624,6 +650,32 @@ function bindApplyIdInCache(titles, applyId, stringIds, nameHint) {
     });
 }
 
+function bindKnownEventTitles(titles) {
+    if (!Array.isArray(titles)) return false;
+    let changed = false;
+    for (const [key, known] of Object.entries(KNOWN_EVENT_APPLY_LINKS)) {
+        const aid = Number(key);
+        const prev = titles.find((t) => Number(t.applyId) === aid && t.kind === 'title')
+            || titles.find((t) => (known.stringIds || []).includes(t.id));
+        upsertTitleMeta(titles, {
+            applyId: aid,
+            stringIds: known.stringIds,
+            name: known.name,
+            rarity: 'Rare',
+            color: 'green',
+            category: 'event',
+            discovered: true,
+            source: 'discovered',
+        });
+        const next = titles.find((t) => Number(t.applyId) === aid && t.kind === 'title');
+        if (!prev || prev !== next || prev.kind !== 'title' || prev.name !== known.name || prev.applyId !== aid) {
+            changed = true;
+        }
+    }
+    if (changed) invalidateAnimatedCache();
+    return changed;
+}
+
 function loadLearnedApply() {
     try {
         if (!fs.existsSync(LEARNED_APPLY_PATH)) return {};
@@ -674,14 +726,15 @@ function needsMetaRefresh(entry) {
 function applyLearnedApplyToTitles(titles, learned) {
     if (!learned || typeof learned !== 'object') return titles;
     for (const entry of Object.values(learned)) {
-        if (isEmptyTitleName(entry.name)) continue;
-        const sids = entry.stringIds || [];
+        const known = KNOWN_EVENT_APPLY_LINKS[entry.applyId];
+        if (isEmptyTitleName(entry.name) && !known) continue;
+        const sids = [...(entry.stringIds || []), ...(known?.stringIds || [])];
         const inDump = (titles || []).some((t) => t.applyId === entry.applyId || sids.includes(t.id));
-        if (!inDump) continue;
+        if (!inDump && !known) continue;
         upsertTitleMeta(titles, {
             applyId: entry.applyId,
-            stringIds: entry.stringIds,
-            name: entry.name,
+            stringIds: sids,
+            name: (entry.name && !isPlaceholderTitleName(entry.name)) ? entry.name : (known?.name || entry.name),
             rarity: entry.rarity,
             color: entry.color,
             category: entry.category,
@@ -1364,6 +1417,7 @@ async function fetchTitlesFromDataCenter(mod) {
         if (!Number.isFinite(aid) || aid <= 0) continue;
         bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
     }
+    bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
     let extraAnimated = [];
@@ -1444,10 +1498,11 @@ function reclassifyTitleRarity(t, titles) {
             changed = true;
         }
     } else if (t.kind === 'title' && isAnimatedTitle(t, titles)) {
-        if (t.rarity !== 'Rare' || t.color !== 'red' || t.hex !== hexForColor('red')) {
+        const color = isGreenEventApplyId(aid) ? 'green' : 'red';
+        if (t.rarity !== 'Rare' || t.color !== color || t.hex !== hexForColor(color)) {
             t.rarity = 'Rare';
-            t.color = 'red';
-            t.hex = hexForColor('red');
+            t.color = color;
+            t.hex = hexForColor(color);
             changed = true;
         }
     } else if (t.kind === 'title' && (isGoldTitle(t) || suf === 101 || suf === 201) && !event) {
@@ -1495,12 +1550,13 @@ function hydrateTitlesCache(titles) {
     const learned = loadLearnedApply();
     applyLearnedApplyToTitles(titles, learned);
     migrateLearnedFromTitles(titles, learned);
+    const bound = bindKnownEventTitles(titles);
     const index = loadTitleDataIndex();
     if (index && index.ids.size) applyTitleDataIndexToTitles(titles, index.ids, index.stringMap);
     const rarityChanged = reclassifyTitlesCache(titles);
     const emptied = stripEmptyTitles(titles);
     const animated = markAnimatedTitles(titles);
-    if (rarityChanged || emptied || animated.changed) {
+    if (bound || rarityChanged || emptied || animated.changed) {
         try { saveTitlesToFile(titles); } catch (_) {}
     }
     setApplyMap(rebuildApplyMapFromTitles(titles));
@@ -1534,6 +1590,8 @@ module.exports = {
     applyLearnedApplyToTitles,
     hydrateTitlesCache,
     isEventApplyId,
+    isGreenEventApplyId,
+    bindKnownEventTitles,
     isAnimatedApplyId,
     isAnimatedTitle,
     collectAnimatedApplyIds,

@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.4 (2026-08-23)
+
+### Fixed
+- **Green Asura event titles** — Leaflet, Easter Bunny, Wonder of Winter, Mad Hazard, Summer Time, and the other 99300–99314 custom plates now show in Rare (green). Their names lived in `991246xx` as non-title strings, so the list skipped them
+
+---
 ## 2.7.3 (2026-08-23)
 
 ### Fixed

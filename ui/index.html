@@ -945,8 +945,7 @@ function titleByApplyId(applyId) {
 }
 
 function badgeStyle(t) {
-    const rarity = displayRarity(t);
-    const hex = rarity === 'Rare' ? '#f87171' : (displayColor(t) === 'gold' || displayColor(t) === 'yellow' ? '#fbbf24' : '#e8eaed');
+    const hex = displayHex(t);
     return `background:${hex}22;color:${hex};border-color:${hex}55`;
 }
 
