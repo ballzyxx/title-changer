@@ -1,7 +1,7 @@
 {
     "disableAutoUpdate": false,
     "name": "title-changer",
-    "version": "2.2",
+    "version": "2.0",
     "author": "melaxrinos199291",
     "description": "Client-side title changer with GUI, favorites, peer title sync via Unicast relay (titles only), and DataCenter refresh",
     "servers": ["https://cdn.jsdelivr.net/gh/melaxrinos199291/title-changer@main/"],
