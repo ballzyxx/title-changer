@@ -1,5 +1,13 @@
 # Title Changer — Changelog
 
+## 2.7.9 (2026-08-23)
+
+### Fixed
+- **Agaia FX count** — the previous TitleData scan returned 0 rows, so Rare only showed the 3 hardcoded plates (Ace / Colosseum). The scan now uses filtered and IN queries
+- **Agaia 99xxx** — only Asura customs `99300–99324` are hidden on Agaia. Fraywind Grand Champion / Champion stay if they match the FX name list
+
+---
+
 ## 2.7.8 (2026-08-23)
 
 ### Fixed

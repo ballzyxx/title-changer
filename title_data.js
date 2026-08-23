@@ -351,12 +351,25 @@ function isAnimatedApplyId(applyId, titles) {
     return false;
 }
 
-async function discoverAnimatedApplyIds(mod) {
+function collectApplyIdsForScan(titles, asura) {
+    const ids = new Set(ANIMATED_APPLY_SEED);
+    for (const t of titles || []) {
+        const aid = Number(t?.applyId);
+        if (!Number.isFinite(aid) || aid <= 0) continue;
+        if (!asura && isAsuraOnlyApplyId(aid)) continue;
+        ids.add(aid);
+    }
+    return [...ids];
+}
+
+async function discoverAnimatedApplyIds(mod, titles) {
     const extra = [];
     const server = getConnectedServer(mod);
     if (server && server.id != null) setActiveServer(server);
     const asura = asuraCustomsEnabled();
-    const rows = await queryAll(mod, '/TitleData/Title/', true, true);
+    const list = Array.isArray(titles) && titles.length ? titles : (loadTitlesFromFile() || []);
+    const applyIds = collectApplyIdsForScan(list, asura);
+    const { rows, attempts } = await queryTitleDataRows(mod, applyIds);
     const keyCounts = {};
     const byId = new Map();
 
@@ -392,10 +405,12 @@ async function discoverAnimatedApplyIds(mod) {
     const knownFx = [...ANIMATED_APPLY_SEED];
     const signatureKeys = new Set();
     const knownAttrs = {};
+    const useSignature = rows.length >= 50;
     for (const id of knownFx) {
         const row = byId.get(id);
         if (!row) continue;
         knownAttrs[id] = row.attributes || {};
+        if (!useSignature) continue;
         walkFx(row, (key) => {
             const freq = keyCounts[key] || 0;
             if (freq <= Math.max(8, Math.floor(rows.length * 0.08))) signatureKeys.add(key);
@@ -416,7 +431,7 @@ async function discoverAnimatedApplyIds(mod) {
 
         const why = [];
         walkFx(entry, (key, val, kind) => why.push(`${kind}:${key}`));
-        if (!why.length && signatureKeys.size) {
+        if (!why.length && useSignature && signatureKeys.size) {
             for (const key of signatureKeys) {
                 const val = entry.attributes?.[key];
                 if (!emptyFxVal(val)) why.push(`sig:${key}`);
@@ -435,12 +450,20 @@ async function discoverAnimatedApplyIds(mod) {
             scanned: rows.length,
             fxCount: extra.length,
             fxIds: extra,
+            applyIdsQueried: applyIds.length,
+            attempts,
             signatureKeys: [...signatureKeys],
             knownAttrs,
             attributeKeys: keyCounts,
             details,
             savedAt: Date.now(),
         }, null, 2));
+    } catch (_) {}
+
+    try {
+        if (typeof mod.log === 'function') {
+            mod.log(`TitleData FX scan: ${rows.length} row(s), ${extra.length} with effect attrs`);
+        }
     } catch (_) {}
 
     return extra;
@@ -566,10 +589,14 @@ function asuraCustomsEnabled() {
     return isAsuraServer();
 }
 
+/** Asura custom cosmetics only. Agaia 99101–99116 battleground titles stay. */
+const ASURA_CUSTOM_APPLY_MIN = 99300;
+const ASURA_CUSTOM_APPLY_MAX = 99324;
+
 function isAsuraOnlyApplyId(applyId) {
     const aid = Number(applyId);
     if (!Number.isFinite(aid)) return false;
-    if (isEventApplyId(aid)) return true;
+    if (aid >= ASURA_CUSTOM_APPLY_MIN && aid <= ASURA_CUSTOM_APPLY_MAX) return true;
     return !!KNOWN_EVENT_APPLY_LINKS[aid];
 }
 
@@ -1207,13 +1234,85 @@ function extractGradeMap(achievements) {
     return gradeByStringId;
 }
 
-async function queryAll(mod, queryPath, listMode, deep) {
+async function queryDataTry(mod, queryPath, args = [], findAll = true, deep = true) {
     try {
-        const result = await mod.queryData(queryPath, [], true, !!deep);
-        return Array.isArray(result) ? result : [];
-    } catch (_) {
-        return [];
+        const result = await mod.queryData(queryPath, args, findAll, !!deep);
+        if (result == null) return { rows: [], error: null };
+        return { rows: Array.isArray(result) ? result : [result], error: null };
+    } catch (e) {
+        return { rows: [], error: String(e && e.message || e) };
     }
+}
+
+async function queryAll(mod, queryPath, listMode, deep) {
+    const { rows } = await queryDataTry(mod, queryPath, [], true, !!deep);
+    return rows;
+}
+
+async function queryTitleDataRows(mod, applyIds) {
+    const attempts = [];
+    const byId = new Map();
+
+    function addRows(rows) {
+        for (const entry of rows || []) {
+            const id = Number(entry?.attributes?.id);
+            if (!Number.isFinite(id) || id <= 0) continue;
+            byId.set(id, entry);
+        }
+    }
+
+    const listQueries = [
+        ['/TitleData/Title@id>=?/', [1]],
+        ['/TitleData/Title@id>?/', [0]],
+        ['/TitleData/Title@id!=?/', [0]],
+        ['/TitleData/Title/', []],
+        ['/TitleData/TitleList/Title@id>=?/', [1]],
+        ['/TitleData/TitleList/Title/', []],
+    ];
+
+    for (const [queryPath, args] of listQueries) {
+        const { rows, error } = await queryDataTry(mod, queryPath, args, true, true);
+        attempts.push({ path: queryPath, args, count: rows.length, error });
+        addRows(rows);
+        if (byId.size) break;
+    }
+
+    const want = [...new Set((applyIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0))];
+    const missing = want.filter((id) => !byId.has(id));
+    const listComplete = byId.size >= 20;
+
+    if (!listComplete && missing.length) {
+        const chunkSize = 80;
+        let inFailed = false;
+        for (let i = 0; i < missing.length; i += chunkSize) {
+            const chunk = missing.slice(i, i + chunkSize);
+            const { rows, error } = await queryDataTry(mod, '/TitleData/Title@id=?/', [chunk], true, true);
+            attempts.push({
+                path: '/TitleData/Title@id=?/',
+                mode: 'in',
+                size: chunk.length,
+                count: rows.length,
+                error,
+            });
+            if (error) {
+                inFailed = true;
+                break;
+            }
+            addRows(rows);
+        }
+
+        if (inFailed) {
+            const leftover = missing.filter((id) => !byId.has(id));
+            const probe = leftover.filter((id) => ANIMATED_APPLY_SEED.has(id));
+            for (const id of probe) {
+                const { rows, error } = await queryDataTry(mod, '/TitleData/Title@id=?/', [id], false, true);
+                attempts.push({ path: '/TitleData/Title@id=?/', id, count: rows.length, error });
+                addRows(rows);
+            }
+        }
+    }
+
+    return { rows: [...byId.values()], attempts };
 }
 
 const TITLE_DATA_IDS_PATH = path.join(__dirname, 'title-data-ids.json');
@@ -1277,7 +1376,8 @@ function applyTitleDataIndexToTitles(titles, ids, stringMap) {
 }
 
 async function discoverTitleDataIndex(mod) {
-    const titleRows = await queryAll(mod, '/TitleData/Title/', true, true);
+    const titles = loadTitlesFromFile() || [];
+    const { rows: titleRows } = await queryTitleDataRows(mod, collectApplyIdsForScan(titles, asuraCustomsEnabled()));
     const ids = titleIdSetFromRows(titleRows);
     const stringMap = new Map();
     for (const id of ids) stringMap.set(id, id);
@@ -1520,7 +1620,14 @@ async function fetchTitlesFromDataCenter(mod) {
         achievements = await queryAll(mod, '/AchievementData/AchievementList/Achievement/', true, true);
     }
 
-    const titleRows = await queryAll(mod, '/TitleData/Title/', true, true);
+    const applyGuesses = new Set(ANIMATED_APPLY_SEED);
+    for (const t of raw) {
+        const id = Number(t.id);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        applyGuesses.add(id);
+        if (id >= 1000) applyGuesses.add(Math.floor(id / 1000));
+    }
+    const { rows: titleRows } = await queryTitleDataRows(mod, [...applyGuesses]);
     const titleApplyMap = extractTitleApplyMap(titleRows, achievements);
     setApplyMap(titleApplyMap);
     const titleIndex = {
@@ -1542,7 +1649,7 @@ async function fetchTitlesFromDataCenter(mod) {
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
     let extraAnimated = [];
-    try { extraAnimated = await discoverAnimatedApplyIds(mod); } catch (_) {}
+    try { extraAnimated = await discoverAnimatedApplyIds(mod, enriched); } catch (_) {}
     markAnimatedTitles(enriched, extraAnimated);
     if (titleIndex.ids.size) saveTitleDataIndex(titleIndex.ids, titleApplyMap);
     setApplyMap(rebuildApplyMapFromTitles(enriched));

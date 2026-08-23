@@ -1408,7 +1408,7 @@ module.exports = function TitleChanger(mod) {
                     broadcastTitles();
                 }
             }
-            return titleData.discoverAnimatedApplyIds(mod);
+            return titleData.discoverAnimatedApplyIds(mod, titlesCache);
         }).then((extra) => {
             const { changed, ids } = titleData.markAnimatedTitles(titlesCache, extra || []);
             const server = titleData.getActiveServer() || titleData.getConnectedServer(mod);
@@ -1420,7 +1420,9 @@ module.exports = function TitleChanger(mod) {
                 broadcastTitles();
                 scheduleBroadcastUiState();
             }
-        }).catch(() => {});
+        }).catch((err) => {
+            log(`FX scan failed: ${err && err.message ? err.message : err}`);
+        });
     }, 500);
 
     this.destructor = () => {
