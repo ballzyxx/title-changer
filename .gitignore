@@ -1,0 +1,8 @@
+config.json
+module.config.json
+learned-apply.json
+titles-server.json
+blank-apply-ids.json
+title-data-ids.json
+scripts/*
+!scripts/generate-manifest.js

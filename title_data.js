@@ -1,0 +1,1506 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const TITLES_PATH = path.join(__dirname, 'titles.json');
+const LEARNED_APPLY_PATH = path.join(__dirname, 'learned-apply.json');
+
+const COLOR_HEX = {
+    white: '#e8eaed',
+    yellow: '#fde047',
+    orange: '#fb923c',
+    red: '#f87171',
+    blue: '#60a5fa',
+    purple: '#c084fc',
+    gold: '#fbbf24',
+    green: '#4ade80',
+    pink: '#f472b6',
+    cyan: '#22d3ee',
+};
+
+const GRADE_MAP = {
+    0: { rarity: 'Common', color: 'white' },
+    1: { rarity: 'Uncommon', color: 'yellow' },
+    2: { rarity: 'Rare', color: 'orange' },
+    3: { rarity: 'Very Rare', color: 'orange' },
+    4: { rarity: 'Legendary', color: 'gold' },
+    5: { rarity: 'Unique', color: 'purple' },
+};
+
+const SUFFIX_META = {
+    1: { rarity: 'Common', color: 'white', kind: 'title' },
+    501: { rarity: 'Common', color: 'white', kind: 'title' },
+    411: { rarity: 'Very Rare', color: 'red', kind: 'title' },
+    5: { rarity: 'Common', color: 'white', kind: 'title' },
+    101: { rarity: 'Rare', color: 'yellow', kind: 'title' },
+    201: { rarity: 'Rare', color: 'orange', kind: 'title' },
+    2: { kind: 'description' },
+    3: { kind: 'description' },
+    4: { kind: 'org' },
+    800: { kind: 'counter' },
+    801: { kind: 'counter' },
+    802: { kind: 'counter' },
+    80: { kind: 'action' },
+};
+
+function hexForColor(name) {
+    if (!name) return COLOR_HEX.white;
+    return COLOR_HEX[String(name).toLowerCase()] || COLOR_HEX.white;
+}
+
+const TITLE_APPLY_SUFFIXES = new Set([1, 5, 101, 201, 411, 501]);
+
+/** Packet apply id → StrSheet string id for event titles when TitleData is unavailable. */
+const KNOWN_EVENT_APPLY_LINKS = {
+    99300: { stringIds: [99124618], name: 'Leaflet' },
+    99306: { stringIds: [99124632], name: 'Easter Bunny' },
+};
+
+const STRING_REF_ATTRS = [
+    'stringId', 'nameStringId', 'titleStringId', 'strId', 'title',
+    'rewardTitle', 'descStringId', 'descriptionStringId', 'achievementStringId',
+];
+
+let cachedApplyMap = null;
+
+function setApplyMap(map) {
+    cachedApplyMap = map && map.size ? map : null;
+}
+
+function getApplyMap() {
+    return cachedApplyMap;
+}
+
+function collectStringRefIds(attrs, out) {
+    if (!attrs || !out) return;
+    for (const key of STRING_REF_ATTRS) {
+        const n = Number(attrs[key]);
+        if (Number.isFinite(n) && n > 0) out.add(n);
+    }
+    for (const [key, val] of Object.entries(attrs)) {
+        if (STRING_REF_ATTRS.includes(key) || key === 'id') continue;
+        const n = Number(val);
+        if (Number.isFinite(n) && n >= 1000 && /string|title|name|str|desc/i.test(key)) {
+            out.add(n);
+        }
+    }
+}
+
+function collectStringRefsFromTitleEntry(entry) {
+    const refs = new Set();
+    const attrs = entry?.attributes || {};
+    collectStringRefIds(attrs, refs);
+    for (const [key, val] of Object.entries(attrs)) {
+        if (key === 'id') continue;
+        const n = Number(val);
+        if (Number.isFinite(n) && n >= 1000) refs.add(n);
+    }
+    if (entry?.children) {
+        for (const child of entry.children) {
+            collectStringRefIds(child.attributes, refs);
+            for (const val of Object.values(child.attributes || {})) {
+                const n = Number(val);
+                if (Number.isFinite(n) && n >= 1000) refs.add(n);
+            }
+        }
+    }
+    return refs;
+}
+
+function metaFromTitleDataGrade(attrs) {
+    if (!attrs) return null;
+    const gradeKeys = ['grade', 'titleGrade', 'rank', 'rarity'];
+    for (const gk of gradeKeys) {
+        if (attrs[gk] === undefined) continue;
+        const grade = Number(attrs[gk]);
+        if (Number.isFinite(grade) && GRADE_MAP[grade]) return GRADE_MAP[grade];
+    }
+    return null;
+}
+
+function isEventApplyId(applyId) {
+    const aid = Number(applyId);
+    return Number.isFinite(aid) && aid >= 99000 && aid < 100000;
+}
+
+const ANIMATED_APPLY_SKIP = new Set([999]);
+const ANIMATED_APPLY_SEED = new Set([540001, 540002, 800000]);
+const BLANK_APPLY_IDS = new Set([
+    540007, 540015, 540017, 540019, 540021, 540023, 540052, 540057,
+    550108, 550109, 550295, 550300,
+    556443, 556445,
+]);
+const BLANK_APPLY_PATH = path.join(__dirname, 'blank-apply-ids.json');
+
+function loadBlankApplyIds() {
+    try {
+        if (!fs.existsSync(BLANK_APPLY_PATH)) return;
+        const extra = JSON.parse(fs.readFileSync(BLANK_APPLY_PATH, 'utf8'));
+        for (const id of extra || []) {
+            const n = Number(id);
+            if (Number.isFinite(n) && n > 0) BLANK_APPLY_IDS.add(n);
+        }
+    } catch (_) {}
+}
+
+function rememberBlankApplyId(applyId) {
+    const n = Number(applyId);
+    if (!Number.isFinite(n) || n <= 0 || BLANK_APPLY_IDS.has(n)) return false;
+    BLANK_APPLY_IDS.add(n);
+    try { fs.writeFileSync(BLANK_APPLY_PATH, JSON.stringify([...BLANK_APPLY_IDS])); } catch (_) {}
+    return true;
+}
+
+loadBlankApplyIds();
+const TITLE_FX_ATTR = /effect|fx|anim|style|particle|aura|shader|resource|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate/i;
+const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
+const ANIMATED_NAME_PARTIAL_RE = /\bgrand champion\b|\bcolosseum champion\b/i;
+const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
+const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
+
+function looksAnimatedName(name) {
+    const n = String(name || '').trim();
+    if (!n) return false;
+    return ANIMATED_NAME_RE.test(n) || ANIMATED_NAME_PARTIAL_RE.test(n);
+}
+
+function applyIdOfTitle(t) {
+    if (!t) return null;
+    if (t.applyId != null) return Number(t.applyId);
+    const id = Number(t.id);
+    if (Number.isFinite(id) && id >= 1000) return Math.floor(id / 1000);
+    return Number.isFinite(id) ? id : null;
+}
+
+function collectAnimatedApplyIds(titles, extraIds) {
+    const ids = new Set(ANIMATED_APPLY_SEED);
+    for (const id of extraIds || []) {
+        const n = Number(id);
+        if (Number.isFinite(n) && n > 0 && !ANIMATED_APPLY_SKIP.has(n)) ids.add(n);
+    }
+    const byApply = new Map();
+    for (const t of titles || []) {
+        if (!t || t.kind !== 'title') continue;
+        const aid = Number(t.applyId);
+        if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid)) continue;
+        if (!byApply.has(aid)) byApply.set(aid, []);
+        byApply.get(aid).push(t);
+        if (looksAnimatedName(t.name)) ids.add(aid);
+    }
+    for (const [aid, rows] of byApply) {
+        if (BLANK_APPLY_IDS.has(aid)) continue;
+        if (rows.some((row) => LEADERBOARD_FIRST_RE.test(String(row.name || '')))) ids.add(aid);
+    }
+    ids.delete(999);
+    return ids;
+}
+
+let animatedIdsCache = { titles: null, extraKey: '', ids: null };
+
+function invalidateAnimatedCache() {
+    animatedIdsCache = { titles: null, extraKey: '', ids: null };
+}
+
+function animatedApplyIdSet(titles, extraIds) {
+    const extraKey = extraIds && extraIds.length ? extraIds.join(',') : '';
+    if (animatedIdsCache.titles === titles && animatedIdsCache.extraKey === extraKey && animatedIdsCache.ids) {
+        return animatedIdsCache.ids;
+    }
+    const ids = collectAnimatedApplyIds(titles, extraIds);
+    animatedIdsCache = { titles, extraKey, ids };
+    return ids;
+}
+
+function isBlankNameplateTitle(t) {
+    const aid = applyIdOfTitle(t);
+    return Number.isFinite(aid) && BLANK_APPLY_IDS.has(aid);
+}
+
+function isBlankNameplateApplyId(applyId) {
+    return BLANK_APPLY_IDS.has(Number(applyId));
+}
+
+function hasLeaderboardRewardString(t, titles) {
+    const aid = applyIdOfTitle(t);
+    if (!Number.isFinite(aid)) return false;
+    if (LEADERBOARD_FIRST_RE.test(String(t.name || ''))) return true;
+    return (titles || []).some((x) => (
+        Number(x.applyId) === aid && LEADERBOARD_FIRST_RE.test(String(x.name || ''))
+    ));
+}
+
+function isHiddenNonWearableTitle(t, titles) {
+    if (isBlankNameplateTitle(t)) return true;
+    if (t && t.inTitleData === false && hasLeaderboardRewardString(t, titles)) {
+        const aid = applyIdOfTitle(t);
+        return !ANIMATED_APPLY_SEED.has(aid);
+    }
+    return false;
+}
+
+function isAnimatedTitle(t, titles) {
+    if (!t) return false;
+    if (isBlankNameplateTitle(t)) return false;
+    const aid = applyIdOfTitle(t);
+    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) return false;
+    if (t.animated === true || ANIMATED_APPLY_SEED.has(aid)) return true;
+    if (looksAnimatedName(t.name)) return true;
+    if (!titles || !titles.length) return false;
+    return animatedApplyIdSet(titles).has(aid);
+}
+
+function isGoldTitle(t) {
+    if (!t) return false;
+    const color = String(t.color || '').toLowerCase();
+    if (GOLD_COLORS.has(color)) return true;
+    const hex = String(t.hex || '').toLowerCase();
+    return hex === '#fde047' || hex === '#fbbf24' || hex === '#fb923c';
+}
+
+function displayRarity(t, titles) {
+    if (isAnimatedTitle(t, titles)) return 'Rare';
+    if (t && Number(t.id) % 1000 === 411) return 'Rare';
+    return 'Common';
+}
+
+function displayColor(t, titles) {
+    if (displayRarity(t, titles) === 'Rare') return 'red';
+    if (isGoldTitle(t)) return t.color === 'orange' ? 'gold' : (t.color || 'gold');
+    return t.color || 'white';
+}
+
+function displayHex(t, titles) {
+    return hexForColor(displayColor(t, titles));
+}
+
+function markAnimatedTitles(titles, extraIds) {
+    invalidateAnimatedCache();
+    const ids = collectAnimatedApplyIds(titles, extraIds);
+    let changed = false;
+    for (const t of titles || []) {
+        if (t.applyId == null) continue;
+        const next = ids.has(Number(t.applyId));
+        if (!!t.animated !== next) {
+            t.animated = next;
+            changed = true;
+        }
+    }
+    return { changed, ids };
+}
+
+function isAnimatedApplyId(applyId, titles) {
+    const aid = Number(applyId);
+    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid)) return false;
+    if (ANIMATED_APPLY_SEED.has(aid)) return true;
+    return animatedApplyIdSet(titles).has(aid);
+}
+
+async function discoverAnimatedApplyIds(mod) {
+    const extra = [];
+    const rows = await queryAll(mod, '/TitleData/Title/', true, true);
+    for (const entry of rows) {
+        const attrs = entry.attributes || {};
+        const id = Number(attrs.id);
+        if (!Number.isFinite(id) || id <= 0 || ANIMATED_APPLY_SKIP.has(id)) continue;
+        let hit = false;
+        for (const [key, val] of Object.entries(attrs)) {
+            if (key === 'id' || !TITLE_FX_ATTR.test(key)) continue;
+            if (val === undefined || val === null || val === '' || val === 0 || val === '0' || val === false || val === 'false') continue;
+            hit = true;
+            break;
+        }
+        if (!hit && entry.children) {
+            for (const child of entry.children) {
+                if (TITLE_FX_ATTR.test(child.name || '')) {
+                    hit = true;
+                    break;
+                }
+                for (const [key, val] of Object.entries(child.attributes || {})) {
+                    if (!TITLE_FX_ATTR.test(key)) continue;
+                    if (val && val !== '0' && val !== 0 && val !== 'false') {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (hit) break;
+            }
+        }
+        if (hit) extra.push(id);
+    }
+    return extra;
+}
+
+function inferCategoryForApplyId(applyId, source) {
+    const aid = Number(applyId);
+    if (isEventApplyId(aid)) return 'event';
+    if (source === 'discovered') return 'discovered';
+    if (aid < 1000) return 'achievement';
+    return 'title-data';
+}
+
+function inferRarityForApplyId(applyId) {
+    const aid = Number(applyId);
+    if (isEventApplyId(aid)) return { rarity: 'Special', color: 'green' };
+    return { rarity: 'Common', color: 'white' };
+}
+
+function isPlaceholderTitleName(name) {
+    return !name || /^Title #\d+$/.test(String(name).trim());
+}
+
+function isEmptyTitleName(name) {
+    const n = String(name || '').trim();
+    if (!n) return true;
+    if (isPlaceholderTitleName(n)) return true;
+    if (/^unknown$/i.test(n)) return true;
+    if (/^Entry_\d+$/i.test(n)) return true;
+    if (/^[\s?.\-_*#]+$/.test(n)) return true;
+    return false;
+}
+
+function stripEmptyTitles(titles) {
+    if (!Array.isArray(titles)) return false;
+    const before = titles.length;
+    for (let i = titles.length - 1; i >= 0; i--) {
+        if (isEmptyTitleName(titles[i]?.name)) titles.splice(i, 1);
+    }
+    return titles.length !== before;
+}
+
+function getConnectedServer(mod) {
+    let id = null;
+    let name = 'unknown';
+    try {
+        id = mod?.serverId != null ? mod.serverId : (mod?.game?.me?.serverId ?? null);
+        const list = mod?.serverList || mod?.connection?.metadata?.serverList;
+        if (id != null && list?.[id]?.name) name = String(list[id].name);
+    } catch (_) {}
+    return {
+        id,
+        name,
+        key: id == null ? 'unknown' : `${id}-${name}`,
+    };
+}
+
+const TITLES_SERVER_PATH = path.join(__dirname, 'titles-server.json');
+
+function saveTitlesServerMeta(server) {
+    try {
+        fs.writeFileSync(TITLES_SERVER_PATH, JSON.stringify({
+            serverKey: server.key,
+            serverId: server.id,
+            serverName: server.name,
+            refreshedAt: Date.now(),
+        }, null, 2));
+    } catch (_) {}
+}
+
+function loadTitlesServerMeta() {
+    try {
+        if (!fs.existsSync(TITLES_SERVER_PATH)) return null;
+        const parsed = JSON.parse(fs.readFileSync(TITLES_SERVER_PATH, 'utf8'));
+        return parsed && typeof parsed === 'object' ? parsed : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+function isWrongEventGuessId(stringId, applyId) {
+    const sid = Number(stringId);
+    const aid = Number(applyId);
+    return isEventApplyId(aid) && (sid === aid * 1000 + 1 || sid === aid * 1000 + 501);
+}
+
+function resolveStringIdsForApplyId(titles, applyId) {
+    const aid = Number(applyId);
+    const ids = new Set();
+    const applyMap = getApplyMap();
+
+    if (applyMap) {
+        for (const [sid, mapped] of applyMap) {
+            if (mapped === aid && sid !== aid && !isWrongEventGuessId(sid, aid)) ids.add(sid);
+        }
+    }
+
+    for (const t of titles || []) {
+        if (t.applyId === aid && t.id !== aid && !isWrongEventGuessId(t.id, aid)) ids.add(t.id);
+    }
+
+    const known = KNOWN_EVENT_APPLY_LINKS[aid];
+    if (known?.stringIds) {
+        for (const sid of known.stringIds) ids.add(sid);
+    }
+
+    if (aid < 99000) {
+        for (const suf of TITLE_APPLY_SUFFIXES) {
+            const sid = aid * 1000 + suf;
+            if (titles.some((t) => t.id === sid)) ids.add(sid);
+        }
+    }
+
+    return [...ids];
+}
+
+function guessStringIdsInCache(titles, applyId) {
+    return resolveStringIdsForApplyId(titles, applyId).filter((sid) => {
+        if (titles.some((t) => t.id === sid)) return true;
+        return isEventApplyId(applyId) && sid >= 99124000 && sid <= 99124999;
+    });
+}
+
+function resolveNameFromStringIds(titles, stringIds, mod) {
+    let name = null;
+    const ids = [...stringIds];
+    for (const sid of ids) {
+        const hit = titles.find((t) => t.id === sid);
+        if (hit?.name && !isPlaceholderTitleName(hit.name)) {
+            name = hit.name;
+            break;
+        }
+    }
+    return name;
+}
+
+async function resolveNameFromStringIdsAsync(titles, stringIds, mod) {
+    let name = resolveNameFromStringIds(titles, stringIds, mod);
+    if (name || !mod?.queryData) return name;
+    for (const sid of stringIds) {
+        const fetched = await fetchStringName(mod, sid);
+        if (fetched && !isPlaceholderTitleName(fetched)) {
+            name = fetched;
+            break;
+        }
+    }
+    return name;
+}
+
+function removeWrongEventPlaceholderRow(titles, applyId, keepStringIds) {
+    const aid = Number(applyId);
+    if (aid < 99000 || !Array.isArray(titles)) return;
+    const keep = new Set((keepStringIds || []).map(Number));
+    for (const guess of [aid * 1000 + 1, aid * 1000 + 501]) {
+        if (keep.has(guess)) continue;
+        const idx = titles.findIndex((t) => t.id === guess && isPlaceholderTitleName(t.name));
+        if (idx >= 0) titles.splice(idx, 1);
+    }
+}
+
+async function fetchStringName(mod, stringId) {
+    const sid = Number(stringId);
+    if (!Number.isFinite(sid) || sid <= 0) return null;
+    const paths = [
+        '/StrSheet_Achievement/String@id=?/',
+        '/StrSheet_Title/String@id=?/',
+    ];
+    for (const deep of [false, true]) {
+        for (const queryPath of paths) {
+            try {
+                const hit = await mod.queryData(queryPath, [sid], false, deep);
+                const attrs = hit?.attributes || {};
+                const name = attrs.string || attrs.name || attrs.title;
+                if (name) return name;
+            } catch (_) {}
+        }
+    }
+    return null;
+}
+
+function upsertTitleMeta(titles, meta) {
+    const aid = Number(meta.applyId);
+    if (!Number.isFinite(aid) || aid <= 0 || !Array.isArray(titles)) {
+        return { applyId: aid, stringIds: [], name: meta?.name || null };
+    }
+
+    const ids = new Set((meta.stringIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0));
+    if (!ids.size) {
+        for (const sid of guessStringIdsInCache(titles, aid)) ids.add(sid);
+    }
+    for (const sid of resolveStringIdsForApplyId(titles, aid)) ids.add(sid);
+    for (const sid of ids) {
+        if (isWrongEventGuessId(sid, aid)) ids.delete(sid);
+    }
+
+    let name = meta.name || null;
+    const known = KNOWN_EVENT_APPLY_LINKS[aid];
+    const knownInDump = !!(known && (titles || []).some((t) => (known.stringIds || []).includes(t.id)));
+    if ((!name || isPlaceholderTitleName(name)) && knownInDump) name = known.name;
+    for (const sid of ids) {
+        const row = titles.find((t) => t.id === sid);
+        if (!row) continue;
+        row.applyId = aid;
+        row.kind = 'title';
+        if (!name && row.name && !isPlaceholderTitleName(row.name)) name = row.name;
+    }
+
+    if (!name || isPlaceholderTitleName(name)) {
+        const hit = titles.find((t) => t.applyId === aid && t.name && !isPlaceholderTitleName(t.name));
+        if (hit) name = hit.name;
+    }
+
+    const inferred = inferRarityForApplyId(aid);
+    const rarity = meta.rarity || inferred.rarity;
+    const color = meta.color || inferred.color;
+    const category = meta.category || inferCategoryForApplyId(aid, meta.source);
+    const discovered = meta.discovered === true || meta.source === 'discovered';
+
+    const sid = ids.size
+        ? [...ids].find((n) => !isWrongEventGuessId(n, aid)) || [...ids][0]
+        : (isEventApplyId(aid) ? (known?.stringIds?.[0] ?? null) : aid * 1000 + 501);
+    let row = titles.find((t) => t.applyId === aid && t.kind === 'title' && !isWrongEventGuessId(t.id, aid))
+        || (sid != null ? titles.find((t) => t.id === sid) : null)
+        || titles.find((t) => t.applyId === aid && !isWrongEventGuessId(t.id, aid));
+
+    const payload = {
+        id: row?.id ?? sid ?? (known?.stringIds?.[0] ?? aid * 1000 + 501),
+        applyId: aid,
+        name: name && !isPlaceholderTitleName(name) ? name : (row?.name && !isPlaceholderTitleName(row.name) ? row.name : `Title #${aid}`),
+        rarity,
+        color,
+        hex: meta.hex || hexForColor(color),
+        kind: 'title',
+        category,
+        discovered,
+    };
+
+    if (row) {
+        Object.assign(row, payload);
+    } else if (sid != null && !titles.find((t) => t.id === payload.id)) {
+        titles.push(payload);
+        row = payload;
+    } else if (!titles.find((t) => t.id === payload.id)) {
+        titles.push(payload);
+        row = payload;
+    } else {
+        const altId = known?.stringIds?.[0] ?? aid * 1000 + 501;
+        titles.push({ ...payload, id: altId });
+        row = titles[titles.length - 1];
+    }
+
+    removeWrongEventPlaceholderRow(titles, aid, [...ids]);
+
+    return {
+        applyId: aid,
+        stringIds: [...ids],
+        name: row.name,
+        rarity: row.rarity,
+        color: row.color,
+        category: row.category,
+        discovered: row.discovered,
+        source: meta.source || (discovered ? 'discovered' : undefined),
+    };
+}
+
+function bindApplyIdInCache(titles, applyId, stringIds, nameHint) {
+    return upsertTitleMeta(titles, {
+        applyId,
+        stringIds,
+        name: nameHint,
+        source: 'discovered',
+        discovered: true,
+    });
+}
+
+function loadLearnedApply() {
+    try {
+        if (!fs.existsSync(LEARNED_APPLY_PATH)) return {};
+        const parsed = JSON.parse(fs.readFileSync(LEARNED_APPLY_PATH, 'utf8'));
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveLearnedApply(learned) {
+    fs.writeFileSync(LEARNED_APPLY_PATH, JSON.stringify(learned, null, 2));
+}
+
+function rememberLearnedApply(learned, entry) {
+    if (!entry || entry.applyId == null) return learned;
+    const key = String(entry.applyId);
+    const prev = learned[key] || {};
+    const name = entry.name && !isPlaceholderTitleName(entry.name)
+        ? entry.name
+        : (prev.name && !isPlaceholderTitleName(prev.name) ? prev.name : entry.name || prev.name);
+    learned[key] = {
+        applyId: entry.applyId,
+        stringIds: (() => {
+            const incoming = (entry.stringIds || []).filter((sid) => !isWrongEventGuessId(sid, entry.applyId));
+            const prevIds = (prev.stringIds || []).filter((sid) => !isWrongEventGuessId(sid, entry.applyId));
+            const knownIds = KNOWN_EVENT_APPLY_LINKS[entry.applyId]?.stringIds || [];
+            const merged = [...new Set([...incoming, ...prevIds, ...knownIds])]
+                .filter((sid) => !isWrongEventGuessId(sid, entry.applyId));
+            return merged.length ? merged : (incoming.length ? incoming : prevIds);
+        })(),
+        name: name || null,
+        rarity: entry.rarity || prev.rarity || null,
+        color: entry.color || prev.color || null,
+        category: entry.category || prev.category || null,
+        discovered: entry.discovered !== false,
+        learnedAt: Date.now(),
+    };
+    saveLearnedApply(learned);
+    return learned;
+}
+
+function needsMetaRefresh(entry) {
+    if (!entry) return false;
+    return isPlaceholderTitleName(entry.name) || !entry.category || !entry.rarity;
+}
+
+function applyLearnedApplyToTitles(titles, learned) {
+    if (!learned || typeof learned !== 'object') return titles;
+    for (const entry of Object.values(learned)) {
+        if (isEmptyTitleName(entry.name)) continue;
+        const sids = entry.stringIds || [];
+        const inDump = (titles || []).some((t) => t.applyId === entry.applyId || sids.includes(t.id));
+        if (!inDump) continue;
+        upsertTitleMeta(titles, {
+            applyId: entry.applyId,
+            stringIds: entry.stringIds,
+            name: entry.name,
+            rarity: entry.rarity,
+            color: entry.color,
+            category: entry.category,
+            discovered: entry.discovered !== false,
+            source: 'discovered',
+        });
+    }
+    return titles;
+}
+
+function titleIdSetFromRows(titleRows) {
+    const ids = new Set();
+    for (const entry of titleRows || []) {
+        const applyId = Number(entry.attributes?.id);
+        if (Number.isFinite(applyId) && applyId > 0) ids.add(applyId);
+    }
+    return ids;
+}
+
+function rewardTitleFromAttrs(attrs, titleIdSet) {
+    if (!attrs) return null;
+    for (const [key, val] of Object.entries(attrs)) {
+        if (key === 'id' || !/title/i.test(key)) continue;
+        const n = Number(val);
+        if (titleIdSet && titleIdSet.size) {
+            if (titleIdSet.has(n)) return n;
+        } else if (Number.isFinite(n) && n > 0) {
+            return n;
+        }
+    }
+    return null;
+}
+
+/** Build string id → packet apply id from TitleData + AchievementData. */
+function extractTitleApplyMap(titleRows, achievementRows) {
+    const map = new Map();
+    const titleIdSet = titleIdSetFromRows(titleRows);
+
+    function link(stringId, applyId) {
+        const sid = Number(stringId);
+        const aid = Number(applyId);
+        if (!Number.isFinite(sid) || sid <= 0 || !Number.isFinite(aid) || aid <= 0) return;
+        map.set(aid, aid);
+        if (!map.has(sid)) map.set(sid, aid);
+    }
+
+    for (const entry of titleRows || []) {
+        const attrs = entry.attributes || {};
+        const applyId = Number(attrs.id);
+        if (!Number.isFinite(applyId) || applyId <= 0) continue;
+
+        link(applyId, applyId);
+        const refs = collectStringRefsFromTitleEntry(entry);
+        for (const sid of refs) link(sid, applyId);
+    }
+
+    for (const entry of achievementRows || []) {
+        const attrs = entry.attributes || {};
+        const achId = Number(attrs.id);
+        if (!Number.isFinite(achId) || achId <= 0) continue;
+
+        const applyId = rewardTitleFromAttrs(attrs, titleIdSet)
+            || (titleIdSet.has(achId) ? achId : null);
+        if (!applyId) continue;
+
+        link(applyId, applyId);
+        const refs = new Set();
+        collectStringRefIds(attrs, refs);
+        for (const suf of TITLE_APPLY_SUFFIXES) refs.add(achId * 1000 + suf);
+        for (const sid of refs) link(sid, applyId);
+    }
+
+    return map;
+}
+
+function rebuildApplyMapFromTitles(titles) {
+    const map = new Map();
+    for (const t of titles || []) {
+        if (t.id == null || t.applyId == null) continue;
+        const sid = Number(t.id);
+        const aid = Number(t.applyId);
+        if (!Number.isFinite(sid) || sid <= 0 || !Number.isFinite(aid) || aid <= 0) continue;
+        map.set(aid, aid);
+        if (aid !== sid || t.kind === 'title') map.set(sid, aid);
+    }
+    return map;
+}
+
+/** Prefer a real packet apply id when multiple rows share the same display name. */
+function findApplyIdByName(titles, name) {
+    if (!name || !Array.isArray(titles)) return null;
+    const needle = String(name).trim().toLowerCase();
+    if (!needle) return null;
+
+    const hits = titles.filter((t) => t.name && String(t.name).trim().toLowerCase() === needle);
+    const proper = hits.find((t) => t.kind === 'title' && t.applyId != null && t.applyId !== t.id);
+    if (proper) return proper.applyId;
+
+    const mapped = hits.find((t) => t.applyId != null && t.applyId !== t.id);
+    if (mapped) return mapped.applyId;
+
+    if (cachedApplyMap) {
+        for (const t of hits) {
+            const aid = cachedApplyMap.get(t.id);
+            if (aid != null && aid !== t.id) return aid;
+        }
+    }
+    return null;
+}
+
+/** StrSheet ids (e.g. 99318411) → packet apply id (e.g. 99318). */
+function toApplyId(id, kind, applyMap) {
+    const n = Number(id);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const map = applyMap || cachedApplyMap;
+    if (map && map.has(n)) return map.get(n);
+    if (n < 1000) return n;
+    const suffix = n % 1000;
+    if (kind === 'title' || TITLE_APPLY_SUFFIXES.has(suffix)) {
+        return Math.floor(n / 1000);
+    }
+    return n;
+}
+
+/** Fix configs that stored a string id instead of an apply id. */
+function normalizeStoredApplyId(id, applyMap) {
+    const n = Number(id);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const map = applyMap || cachedApplyMap;
+    if (map) {
+        if (map.has(n)) return map.get(n);
+        for (const aid of map.values()) {
+            if (aid === n) return n;
+        }
+    }
+    if (n < 1000) return n;
+    const suffix = n % 1000;
+    if (TITLE_APPLY_SUFFIXES.has(suffix)) return Math.floor(n / 1000);
+    return n;
+}
+
+function resolveApplyId(stringOrApplyId, kind, applyMap) {
+    const n = Number(stringOrApplyId);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return toApplyId(n, kind, applyMap) ?? normalizeStoredApplyId(n, applyMap);
+}
+
+function buildGroups(entries) {
+    const groups = new Map();
+    for (const entry of entries) {
+        const gid = Math.floor(entry.id / 1000);
+        if (!groups.has(gid)) groups.set(gid, []);
+        groups.get(gid).push(entry);
+    }
+    return groups;
+}
+
+function parseColorFromText(text) {
+    if (!text) return null;
+    const match = text.match(/(?:unique title\.?\s*)?colou?r:\s*([a-z]+)/i);
+    return match ? match[1].toLowerCase() : null;
+}
+
+function parseColorFromGroup(group) {
+    for (const item of group) {
+        const color = parseColorFromText(item.name);
+        if (color) return color;
+    }
+    return null;
+}
+
+function enrichEntry(entry, group, gradeByStringId, titleApplyMap) {
+    const suffix = entry.id % 1000;
+    const suffixMeta = SUFFIX_META[suffix] || { kind: 'other' };
+    const mappedApplyId = titleApplyMap && titleApplyMap.has(entry.id)
+        ? titleApplyMap.get(entry.id)
+        : null;
+    let rarity = null;
+    let color = parseColorFromText(entry.name) || parseColorFromGroup(group);
+
+    const gradeHit = gradeByStringId.get(entry.id);
+    if (gradeHit !== undefined && GRADE_MAP[gradeHit]) {
+        rarity = GRADE_MAP[gradeHit].rarity;
+        if (!color) color = GRADE_MAP[gradeHit].color;
+    }
+
+    if (!rarity && suffixMeta.rarity) {
+        rarity = suffixMeta.rarity;
+        if (!color) color = suffixMeta.color;
+    }
+
+    if (parseColorFromText(entry.name) && suffixMeta.kind !== 'title') {
+        if (!rarity || rarity === '—') rarity = 'Unique';
+    }
+
+    if (!rarity) {
+        if (/legendary/i.test(entry.name)) {
+            rarity = 'Legendary';
+            color = color || 'gold';
+        } else if (/shiny|radiant|glow/i.test(entry.name)) {
+            rarity = 'Shiny';
+            color = color || 'yellow';
+        } else if (suffixMeta.kind === 'title') {
+            rarity = 'Common';
+            color = color || 'white';
+        } else {
+            rarity = '—';
+            color = color || 'white';
+        }
+    }
+
+    if (isEventApplyId(toApplyId(entry.id, suffixMeta.kind === 'title' ? 'title' : undefined, titleApplyMap))) {
+        if (suffix === 411) {
+            rarity = 'Very Rare';
+            color = color || 'red';
+        } else if (!rarity || rarity === 'Common' || rarity === '—') {
+            rarity = 'Special';
+            color = color || 'green';
+        }
+    }
+
+    let kind = suffixMeta.kind || 'other';
+    if (mappedApplyId != null && mappedApplyId !== entry.id) kind = 'title';
+    else if (mappedApplyId != null && kind !== 'title' && TITLE_APPLY_SUFFIXES.has(suffix)) kind = 'title';
+
+    const applyId = mappedApplyId != null
+        ? mappedApplyId
+        : toApplyId(entry.id, kind === 'title' ? 'title' : undefined, titleApplyMap);
+
+    return {
+        id: entry.id,
+        applyId,
+        name: entry.name,
+        rarity,
+        color,
+        hex: hexForColor(color),
+        kind,
+    };
+}
+
+function applyApplyMapToTitles(titles, titleApplyMap) {
+    if (!titleApplyMap || !titleApplyMap.size || !Array.isArray(titles)) return titles;
+    for (const t of titles) {
+        const mapped = titleApplyMap.get(t.id);
+        if (mapped == null) continue;
+        t.applyId = mapped;
+        if (t.kind !== 'title' && mapped !== t.id) t.kind = 'title';
+    }
+    return titles;
+}
+
+function enrichAll(rawEntries, gradeByStringId = new Map(), titleApplyMap = null) {
+    const groups = buildGroups(rawEntries);
+    return rawEntries
+        .map((entry) => enrichEntry(
+            entry,
+            groups.get(Math.floor(entry.id / 1000)) || [],
+            gradeByStringId,
+            titleApplyMap,
+        ))
+        .sort((a, b) => a.id - b.id);
+}
+
+function loadTitlesFromFile() {
+    try {
+        if (!fs.existsSync(TITLES_PATH)) return [];
+        const parsed = JSON.parse(fs.readFileSync(TITLES_PATH, 'utf8'));
+        if (!Array.isArray(parsed)) return [];
+        if (parsed.length && parsed[0].applyId === undefined) {
+            if (parsed[0].rarity !== undefined) {
+                for (const t of parsed) {
+                    t.applyId = toApplyId(t.id, t.kind === 'title' ? 'title' : undefined);
+                }
+            } else {
+                return enrichAll(parsed.map((t) => ({ id: t.id, name: t.name })));
+            }
+        }
+        return parsed;
+    } catch (_) {
+        return [];
+    }
+}
+
+function saveTitlesToFile(titles) {
+    fs.writeFileSync(TITLES_PATH, JSON.stringify(titles));
+}
+
+function extractGradeMap(achievements) {
+    const gradeByStringId = new Map();
+    if (!achievements || !achievements.length) return gradeByStringId;
+
+    const titleKeys = ['title', 'titleStringId', 'rewardTitle', 'nameStringId'];
+    const gradeKeys = ['grade', 'titleGrade', 'rank', 'rarity'];
+
+    for (const entry of achievements) {
+        const attrs = entry.attributes || {};
+        let grade = undefined;
+        for (const gk of gradeKeys) {
+            if (attrs[gk] !== undefined) {
+                grade = Number(attrs[gk]);
+                break;
+            }
+        }
+        if (grade === undefined || Number.isNaN(grade)) continue;
+
+        for (const tk of titleKeys) {
+            if (attrs[tk] !== undefined) {
+                const sid = Number(attrs[tk]);
+                if (!Number.isNaN(sid)) gradeByStringId.set(sid, grade);
+            }
+        }
+
+        const achId = Number(attrs.id);
+        if (!Number.isNaN(achId)) {
+            gradeByStringId.set(achId * 1000 + 1, grade);
+            gradeByStringId.set(achId * 1000 + 501, grade);
+            gradeByStringId.set(achId * 1000 + 411, Math.min(grade + 1, 5));
+        }
+    }
+
+    return gradeByStringId;
+}
+
+async function queryAll(mod, queryPath, listMode, deep) {
+    try {
+        const result = await mod.queryData(queryPath, [], true, !!deep);
+        return Array.isArray(result) ? result : [];
+    } catch (_) {
+        return [];
+    }
+}
+
+const TITLE_DATA_IDS_PATH = path.join(__dirname, 'title-data-ids.json');
+let cachedTitleDataIds = null;
+let cachedStringToTitleId = null;
+
+function loadTitleDataIndex() {
+    try {
+        if (!fs.existsSync(TITLE_DATA_IDS_PATH)) return null;
+        const parsed = JSON.parse(fs.readFileSync(TITLE_DATA_IDS_PATH, 'utf8'));
+        if (!parsed || !Array.isArray(parsed.ids)) return null;
+        cachedTitleDataIds = new Set(parsed.ids.map(Number).filter((n) => Number.isFinite(n) && n > 0));
+        cachedStringToTitleId = new Map();
+        for (const [key, val] of Object.entries(parsed.strings || {})) {
+            const sid = Number(key);
+            const aid = Number(val);
+            if (Number.isFinite(sid) && Number.isFinite(aid)) cachedStringToTitleId.set(sid, aid);
+        }
+        return { ids: cachedTitleDataIds, stringMap: cachedStringToTitleId };
+    } catch (_) {
+        return null;
+    }
+}
+
+function saveTitleDataIndex(ids, stringMap) {
+    try {
+        const strings = {};
+        for (const [sid, aid] of stringMap || []) strings[sid] = aid;
+        fs.writeFileSync(TITLE_DATA_IDS_PATH, JSON.stringify({
+            ids: [...ids],
+            strings,
+            savedAt: Date.now(),
+        }));
+    } catch (_) {}
+}
+
+function getTitleDataIds() {
+    if (!cachedTitleDataIds) loadTitleDataIndex();
+    return cachedTitleDataIds;
+}
+
+function applyTitleDataIndexToTitles(titles, ids, stringMap) {
+    if (!Array.isArray(titles) || !ids || !ids.size) return false;
+    let changed = false;
+    for (const t of titles) {
+        if (!t || t.kind !== 'title') continue;
+        const mapped = (stringMap && (stringMap.get(Number(t.id)) || stringMap.get(Number(t.applyId)))) || null;
+        let applyId = Number(t.applyId);
+        if (mapped && ids.has(mapped) && mapped !== applyId) {
+            t.applyId = mapped;
+            applyId = mapped;
+            changed = true;
+        }
+        const inData = ids.has(applyId);
+        if (t.inTitleData !== inData) {
+            t.inTitleData = inData;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
+async function discoverTitleDataIndex(mod) {
+    const titleRows = await queryAll(mod, '/TitleData/Title/', true, true);
+    const ids = titleIdSetFromRows(titleRows);
+    const stringMap = new Map();
+    for (const id of ids) stringMap.set(id, id);
+    for (const entry of titleRows) {
+        const applyId = Number(entry.attributes?.id);
+        if (!ids.has(applyId)) continue;
+        for (const sid of collectStringRefsFromTitleEntry(entry)) {
+            if (!stringMap.has(sid)) stringMap.set(sid, applyId);
+        }
+    }
+
+    let achievements = await queryAll(mod, '/AchievementData/Achievement/', true, true);
+    if (!achievements.length) {
+        achievements = await queryAll(mod, '/AchievementData/AchievementList/Achievement/', true, true);
+    }
+    for (const entry of achievements) {
+        const attrs = entry.attributes || {};
+        const achId = Number(attrs.id);
+        const applyId = rewardTitleFromAttrs(attrs, ids) || (ids.has(achId) ? achId : null);
+        if (!applyId) continue;
+        stringMap.set(achId, applyId);
+        for (const suf of TITLE_APPLY_SUFFIXES) {
+            const sid = achId * 1000 + suf;
+            if (!stringMap.has(sid)) stringMap.set(sid, applyId);
+        }
+    }
+
+    cachedTitleDataIds = ids;
+    cachedStringToTitleId = stringMap;
+    if (ids.size) saveTitleDataIndex(ids, stringMap);
+    return { ids, stringMap };
+}
+
+function mapApplyThroughIndex(applyId, titles, stringMap) {
+    const aid = Number(applyId);
+    if (!stringMap) return null;
+    if (stringMap.has(aid)) return stringMap.get(aid);
+    for (const t of titles || []) {
+        if (Number(t.applyId) !== aid && Number(t.id) !== aid) continue;
+        const mapped = stringMap.get(Number(t.id));
+        if (mapped) return mapped;
+    }
+    return null;
+}
+
+async function resolveWearableApplyId(mod, applyId, titles) {
+    const aid = Number(applyId);
+    if (!Number.isFinite(aid) || aid <= 0) return null;
+
+    if (cachedTitleDataIds && cachedTitleDataIds.size) {
+        if (cachedTitleDataIds.has(aid)) return aid;
+        const mapped = mapApplyThroughIndex(aid, titles, cachedStringToTitleId);
+        if (mapped && cachedTitleDataIds.has(mapped)) return mapped;
+        return null;
+    }
+
+    try {
+        const row = await mod.queryData('/TitleData/Title@id=?/', [aid], false, true);
+        if (row) return aid;
+    } catch (_) {}
+
+    const index = await discoverTitleDataIndex(mod);
+    if (!index.ids.size) return aid;
+    if (index.ids.has(aid)) return aid;
+    const mapped = mapApplyThroughIndex(aid, titles, index.stringMap);
+    if (mapped && index.ids.has(mapped)) return mapped;
+    return null;
+}
+
+function isConfirmedWearableApplyId(applyId) {
+    const aid = Number(applyId);
+    if (!Number.isFinite(aid) || aid <= 0) return false;
+    const ids = getTitleDataIds();
+    if (!ids || !ids.size) return true;
+    return ids.has(aid);
+}
+
+async function discoverTitleMeta(mod, titles, applyId, options = {}) {
+    const aid = Number(applyId);
+    if (!Number.isFinite(aid) || aid <= 0) return null;
+
+    let titleRow = null;
+    try {
+        titleRow = await mod.queryData('/TitleData/Title@id=?/', [aid], false, true);
+    } catch (_) {}
+    if (!titleRow) {
+        const all = await queryAll(mod, '/TitleData/Title/', true, true);
+        titleRow = all.find((e) => Number(e.attributes?.id) === aid) || null;
+    }
+
+    let stringIds = [];
+    let name = options.name || null;
+    let rarity = null;
+    let color = null;
+    let category = options.category || null;
+
+    if (titleRow) {
+        stringIds = [...collectStringRefsFromTitleEntry(titleRow)];
+        const gradeMeta = metaFromTitleDataGrade(titleRow.attributes);
+        if (gradeMeta) {
+            rarity = gradeMeta.rarity;
+            color = gradeMeta.color;
+        }
+        if (!category) category = 'title-data';
+    }
+
+    if (!stringIds.length) stringIds = guessStringIdsInCache(titles, aid);
+    for (const sid of resolveStringIdsForApplyId(titles, aid)) {
+        if (!stringIds.includes(sid)) stringIds.push(sid);
+    }
+    stringIds = stringIds.filter((sid) => !isWrongEventGuessId(sid, aid));
+
+    const known = KNOWN_EVENT_APPLY_LINKS[aid];
+    if (known?.name && (!name || isPlaceholderTitleName(name))) name = known.name;
+
+    for (const sid of stringIds) {
+        const hit = titles.find((t) => t.id === sid);
+        if (hit?.name && !isPlaceholderTitleName(hit.name)) {
+            name = hit.name;
+            break;
+        }
+    }
+
+    if ((!name || isPlaceholderTitleName(name)) && mod?.queryData) {
+        for (const sid of stringIds) {
+            const fetched = await fetchStringName(mod, sid);
+            if (fetched) {
+                name = fetched;
+                break;
+            }
+        }
+    }
+
+    if ((!name || isPlaceholderTitleName(name))) {
+        const cached = resolveNameFromStringIds(titles, stringIds, mod);
+        if (cached) name = cached;
+    }
+
+    if ((!name || isPlaceholderTitleName(name)) && mod?.queryData) {
+        try {
+            const ach = await mod.queryData('/AchievementData/Achievement@id=?/', [aid], false, true);
+            if (ach) {
+                const refs = [...collectStringRefsFromTitleEntry(ach)];
+                for (const sid of refs) {
+                    if (!stringIds.includes(sid)) stringIds.push(sid);
+                    const fetched = await fetchStringName(mod, sid);
+                    const cached = titles.find((t) => t.id === sid)?.name;
+                    const pick = fetched || cached;
+                    if (pick && !isPlaceholderTitleName(pick)) {
+                        name = pick;
+                        break;
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+
+    const source = options.source || (options.discovered ? 'discovered' : undefined);
+    if (!category) category = inferCategoryForApplyId(aid, source);
+
+    return upsertTitleMeta(titles, {
+        applyId: aid,
+        stringIds,
+        name,
+        rarity,
+        color,
+        category,
+        discovered: options.discovered !== false,
+        source: source || 'discovered',
+    });
+}
+
+async function learnApplyIdFromDataCenter(mod, titles, applyId) {
+    return discoverTitleMeta(mod, titles, applyId, { discovered: true, source: 'discovered' });
+}
+
+async function fetchTitlesFromDataCenter(mod) {
+    const server = getConnectedServer(mod);
+    const strings = await queryAll(mod, '/StrSheet_Achievement/String/', true, false);
+
+    let raw = [];
+    const knownIds = new Set();
+    if (strings.length) {
+        for (const entry of strings) {
+            const attrs = entry.attributes || {};
+            const id = Number(attrs.id);
+            if (!Number.isFinite(id)) continue;
+            knownIds.add(id);
+            raw.push({
+                id,
+                name: attrs.string || attrs.name || 'Unknown',
+            });
+        }
+    }
+
+    for (const queryPath of ['/StrSheet_Title/String/']) {
+        const extra = await queryAll(mod, queryPath, true, false);
+        for (const entry of extra) {
+            const attrs = entry.attributes || {};
+            const id = Number(attrs.id);
+            if (!Number.isFinite(id) || knownIds.has(id)) continue;
+            knownIds.add(id);
+            raw.push({
+                id,
+                name: attrs.string || attrs.name || 'Unknown',
+            });
+        }
+    }
+
+    if (!raw.length) {
+        const fallbackPaths = [
+            '/AchievementData/Achievement/',
+            '/StrSheet_Title/String/',
+            '/TitleData/Title/',
+        ];
+        for (const queryPath of fallbackPaths) {
+            const res = await queryAll(mod, queryPath, true, true);
+            if (!res.length) continue;
+            for (const entry of res) {
+                const attrs = entry.attributes || {};
+                raw.push({
+                    id: Number(attrs.id),
+                    name: attrs.string || attrs.name || attrs.title || `Entry_${attrs.id}`,
+                });
+            }
+            if (raw.length) break;
+        }
+    }
+
+    if (!raw.length) {
+        throw new Error('No title strings found in DataCenter (is the game client running?)');
+    }
+
+    raw = raw.filter((t) => Number.isFinite(t.id) && t.name && !isEmptyTitleName(t.name));
+    raw.sort((a, b) => a.id - b.id);
+
+    let achievements = await queryAll(mod, '/AchievementData/Achievement/', true, true);
+    if (!achievements.length) {
+        achievements = await queryAll(mod, '/AchievementData/AchievementList/Achievement/', true, true);
+    }
+
+    const titleRows = await queryAll(mod, '/TitleData/Title/', true, true);
+    const titleApplyMap = extractTitleApplyMap(titleRows, achievements);
+    setApplyMap(titleApplyMap);
+    const titleIndex = {
+        ids: titleIdSetFromRows(titleRows),
+        stringMap: titleApplyMap,
+    };
+    cachedTitleDataIds = titleIndex.ids;
+    cachedStringToTitleId = titleApplyMap;
+
+    const gradeByStringId = extractGradeMap(achievements);
+    let enriched = enrichAll(raw, gradeByStringId, titleApplyMap);
+    applyApplyMapToTitles(enriched, titleApplyMap);
+    for (const entry of titleRows) {
+        const aid = Number(entry.attributes?.id);
+        if (!Number.isFinite(aid) || aid <= 0) continue;
+        bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
+    }
+    stripEmptyTitles(enriched);
+    applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
+    markAnimatedTitles(enriched);
+    if (titleIndex.ids.size) saveTitleDataIndex(titleIndex.ids, titleApplyMap);
+    setApplyMap(rebuildApplyMapFromTitles(enriched));
+    saveTitlesToFile(enriched);
+    saveTitlesServerMeta(server);
+    enriched.server = server;
+    return enriched;
+}
+
+function migrateLearnedFromTitles(titles, learned) {
+    if (!learned || typeof learned !== 'object') return learned;
+    let changed = false;
+    for (const entry of Object.values(learned)) {
+        const aid = Number(entry.applyId);
+        const resolvedIds = resolveStringIdsForApplyId(titles, aid);
+        const badIds = (entry.stringIds || []).filter((sid) => isWrongEventGuessId(sid, aid));
+        if (badIds.length || (resolvedIds.length && !entry.stringIds?.length)) {
+            entry.stringIds = resolvedIds.length ? resolvedIds : entry.stringIds;
+            changed = true;
+        } else if (resolvedIds.length) {
+            const merged = [...new Set([...(entry.stringIds || []), ...resolvedIds])]
+                .filter((sid) => !isWrongEventGuessId(sid, aid));
+            if (merged.length && JSON.stringify(merged) !== JSON.stringify(entry.stringIds || [])) {
+                entry.stringIds = merged;
+                changed = true;
+            }
+        }
+
+        const row = titles.find((t) => t.applyId === entry.applyId && t.kind === 'title')
+            || titles.find((t) => t.applyId === entry.applyId);
+        if (!row) continue;
+        if (!entry.rarity && row.rarity) {
+            entry.rarity = row.rarity;
+            changed = true;
+        }
+        if (!entry.color && row.color) {
+            entry.color = row.color;
+            changed = true;
+        }
+        if (!entry.category && row.category) {
+            entry.category = row.category;
+            changed = true;
+        }
+        if (entry.discovered === undefined) {
+            entry.discovered = row.discovered !== false;
+            changed = true;
+        }
+        if (isPlaceholderTitleName(entry.name) && row.name && !isPlaceholderTitleName(row.name)) {
+            entry.name = row.name;
+            changed = true;
+        }
+        const known = KNOWN_EVENT_APPLY_LINKS[aid];
+        if (known?.name && isPlaceholderTitleName(entry.name)) {
+            entry.name = known.name;
+            if (known.stringIds?.length) entry.stringIds = known.stringIds;
+            changed = true;
+        }
+    }
+    if (changed) saveLearnedApply(learned);
+    return learned;
+}
+
+function reclassifyTitleRarity(t, titles) {
+    if (!t || t.id == null) return false;
+    const aid = Number(t.applyId);
+    const suf = Number(t.id) % 1000;
+    const event = isEventApplyId(aid);
+    let changed = false;
+
+    if (t.kind === 'title' && isBlankNameplateTitle(t)) {
+        if (t.inTitleData !== false || t.animated === true) {
+            t.inTitleData = false;
+            t.animated = false;
+            changed = true;
+        }
+    } else if (t.kind === 'title' && isAnimatedTitle(t, titles)) {
+        if (t.rarity !== 'Rare' || t.color !== 'red' || t.hex !== hexForColor('red')) {
+            t.rarity = 'Rare';
+            t.color = 'red';
+            t.hex = hexForColor('red');
+            changed = true;
+        }
+    } else if (t.kind === 'title' && (isGoldTitle(t) || suf === 101 || suf === 201) && !event) {
+        if (t.rarity === 'Rare' || t.rarity === 'Special') {
+            t.rarity = 'Common';
+            changed = true;
+        }
+        if (suf === 101 && t.color !== 'yellow') {
+            t.color = 'yellow';
+            t.hex = hexForColor('yellow');
+            changed = true;
+        }
+    } else if (t.kind === 'title' && (suf === 5 || suf === 501) && (t.rarity === 'Special' || t.rarity === 'Rare') && !event) {
+        t.rarity = 'Common';
+        t.color = 'white';
+        t.hex = hexForColor('white');
+        changed = true;
+    }
+
+    if (t.kind === 'title' && suf === 411 && t.rarity !== 'Very Rare') {
+        t.rarity = 'Very Rare';
+        t.color = 'red';
+        t.hex = hexForColor('red');
+        changed = true;
+    }
+
+    if (event && t.category !== 'event') {
+        t.category = 'event';
+        changed = true;
+    }
+
+    return changed;
+}
+
+function reclassifyTitlesCache(titles) {
+    if (!Array.isArray(titles)) return false;
+    let changed = false;
+    for (const t of titles) {
+        if (reclassifyTitleRarity(t, titles)) changed = true;
+    }
+    return changed;
+}
+
+function hydrateTitlesCache(titles) {
+    const learned = loadLearnedApply();
+    applyLearnedApplyToTitles(titles, learned);
+    migrateLearnedFromTitles(titles, learned);
+    const index = loadTitleDataIndex();
+    if (index && index.ids.size) applyTitleDataIndexToTitles(titles, index.ids, index.stringMap);
+    const rarityChanged = reclassifyTitlesCache(titles);
+    const emptied = stripEmptyTitles(titles);
+    const animated = markAnimatedTitles(titles);
+    if (rarityChanged || emptied || animated.changed) {
+        try { saveTitlesToFile(titles); } catch (_) {}
+    }
+    setApplyMap(rebuildApplyMapFromTitles(titles));
+    return titles;
+}
+
+module.exports = {
+    TITLES_PATH,
+    COLOR_HEX,
+    toApplyId,
+    normalizeStoredApplyId,
+    resolveApplyId,
+    setApplyMap,
+    getApplyMap,
+    extractTitleApplyMap,
+    rebuildApplyMapFromTitles,
+    findApplyIdByName,
+    applyApplyMapToTitles,
+    bindApplyIdInCache,
+    upsertTitleMeta,
+    discoverTitleMeta,
+    learnApplyIdFromDataCenter,
+    isPlaceholderTitleName,
+    isEmptyTitleName,
+    getConnectedServer,
+    loadTitlesServerMeta,
+    needsMetaRefresh,
+    loadLearnedApply,
+    saveLearnedApply,
+    rememberLearnedApply,
+    applyLearnedApplyToTitles,
+    hydrateTitlesCache,
+    isEventApplyId,
+    isAnimatedApplyId,
+    isAnimatedTitle,
+    collectAnimatedApplyIds,
+    invalidateAnimatedCache,
+    isBlankNameplateTitle,
+    isBlankNameplateApplyId,
+    isHiddenNonWearableTitle,
+    rememberBlankApplyId,
+    displayRarity,
+    displayColor,
+    displayHex,
+    markAnimatedTitles,
+    discoverAnimatedApplyIds,
+    discoverTitleDataIndex,
+    applyTitleDataIndexToTitles,
+    resolveWearableApplyId,
+    isConfirmedWearableApplyId,
+    getTitleDataIds,
+    reclassifyTitlesCache,
+    loadTitlesFromFile,
+    saveTitlesToFile,
+    enrichAll,
+    fetchTitlesFromDataCenter,
+};

@@ -1,0 +1,15 @@
+{
+    "disableAutoUpdate": false,
+    "name": "title-changer",
+    "version": "3.32",
+    "author": "melaxrinos199291",
+    "description": "Client-side title changer with GUI, favorites, peer title sync via Unicast relay (titles only), and DataCenter refresh",
+    "servers": ["https://raw.githubusercontent.com/melaxrinos199291/title-changer/main/"],
+    "options": {
+        "cliName": "Title Changer",
+        "reloadable": true,
+        "settingsVersion": 1,
+        "settingsFile": "config.json",
+        "settingsMigrator": "module_settings_migrator.js"
+    }
+}

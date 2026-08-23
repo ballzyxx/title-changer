@@ -1,0 +1,1298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Title Changer</title>
+<style>
+    :root {
+        --bg: #1b1d22;
+        --panel: #24272d;
+        --border: #3a3e47;
+        --text: #e4e6eb;
+        --muted: #8a8f99;
+        --accent: #60a5fa;
+        --accent-dim: #1e3a5f;
+        --on: #4ade80;
+        --off: #ef4444;
+        --hover: #2e323a;
+        --selected: #1a3050;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+        margin: 0; padding: 0;
+        height: 100%;
+        font-family: 'Segoe UI', Roboto, sans-serif;
+        font-size: 13px;
+        background: var(--bg);
+        color: var(--text);
+        overflow: hidden;
+    }
+    .wrap {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 14px;
+        gap: 10px;
+    }
+    h1 {
+        margin: 0;
+        font-size: 16px;
+        color: var(--accent);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+    }
+    .status-pill {
+        display: inline-block;
+        padding: 2px 10px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 600;
+    }
+    .status-pill.on  { background: rgba(74,222,128,.15); color: var(--on); border: 1px solid var(--on); }
+    .status-pill.off { background: rgba(239,68,68,.15); color: var(--off); border: 1px solid var(--off); }
+    .status-pill.sync-connected { background: rgba(74,222,128,.12); color: var(--on); border: 1px solid var(--on); }
+    .status-pill.sync-connecting { background: rgba(251,191,36,.12); color: #fbbf24; border: 1px solid #fbbf24; }
+    .status-pill.sync-off { background: rgba(239,68,68,.12); color: #fca5a5; border: 1px solid #7f1d1d; }
+    .status-pill.sync-disabled { background: rgba(138,143,153,.12); color: var(--muted); border: 1px solid var(--border); }
+    .status-pill.version-pill { background: rgba(138,143,153,.08); color: var(--muted); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+    .header-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .btn-sync { padding: 2px 8px; font-size: 11px; }
+    .current {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 10px 12px;
+        flex-shrink: 0;
+    }
+    .current-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }
+    .current-value { font-size: 14px; word-break: break-word; }
+    .current-value.none { color: var(--muted); font-style: italic; }
+    .toolbar {
+        display: flex;
+        gap: 8px;
+        flex-shrink: 0;
+        flex-wrap: wrap;
+    }
+    input[type="search"] {
+        flex: 1 1 180px;
+        min-width: 140px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        padding: 8px 10px;
+        font-size: 13px;
+        outline: none;
+    }
+    input[type="search"]:focus { border-color: var(--accent); }
+    button {
+        background: #2c2f37;
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 4px;
+        padding: 8px 12px;
+        cursor: pointer;
+        font-size: 12px;
+        white-space: nowrap;
+    }
+    button.primary { background: var(--accent-dim); border-color: var(--accent); }
+    button.danger { border-color: #7f1d1d; color: #fca5a5; }
+    button:disabled { opacity: .55; cursor: wait; }
+    button:hover:not(:disabled) { filter: brightness(1.1); }
+    .filters {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--muted);
+        flex-shrink: 0;
+        flex-wrap: wrap;
+    }
+    .filters label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .presets {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        flex-shrink: 0;
+        align-items: center;
+    }
+    .presets-label {
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: .4px;
+        margin-right: 2px;
+    }
+    .preset-btn {
+        padding: 5px 10px;
+        font-size: 11px;
+        border-radius: 14px;
+    }
+    .preset-btn[hidden] { display: none !important; }
+    .preset-btn.active {
+        background: var(--accent-dim);
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+    .preset-btn.common { border-color: #c5c8ce; color: #e8eaed; background: rgba(232,234,237,.06); }
+    .preset-btn.rare { border-color: #fb923c; color: #fb923c; background: rgba(251,146,60,.08); }
+    .preset-btn.very-rare { border-color: #f87171; color: #f87171; background: rgba(248,113,113,.08); }
+    .preset-btn.legendary { border-color: #fbbf24; color: #fbbf24; background: rgba(251,191,36,.08); }
+    .preset-btn.unique { border-color: #c084fc; color: #c084fc; background: rgba(192,132,252,.08); }
+    .preset-btn.special { border-color: #fde047; color: #fde047; background: rgba(253,224,71,.08); }
+    .preset-btn.common.active { background: rgba(232,234,237,.20); box-shadow: inset 0 0 0 1px #e8eaed88; }
+    .preset-btn.rare.active { background: rgba(251,146,60,.22); box-shadow: inset 0 0 0 1px #fb923c88; }
+    .preset-btn.very-rare.active { background: rgba(248,113,113,.22); box-shadow: inset 0 0 0 1px #f8717188; }
+    .preset-btn.legendary.active { background: rgba(251,191,36,.22); box-shadow: inset 0 0 0 1px #fbbf2488; }
+    .preset-btn.unique.active { background: rgba(192,132,252,.22); box-shadow: inset 0 0 0 1px #c084fc88; }
+    .preset-btn.special.active { background: rgba(253,224,71,.22); box-shadow: inset 0 0 0 1px #fde04788; }
+    .preset-btn.discovered { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,.08); }
+    .preset-btn.event { border-color: #4ade80; color: #4ade80; background: rgba(74,222,128,.08); }
+    .preset-btn.achievement { border-color: #a78bfa; color: #a78bfa; background: rgba(167,139,250,.08); }
+    .preset-btn.animated { border-color: #fb7185; color: #fb7185; background: rgba(251,113,133,.10); }
+    .preset-btn.discovered.active { background: rgba(56,189,248,.22); box-shadow: inset 0 0 0 1px #38bdf888; }
+    .preset-btn.event.active { background: rgba(74,222,128,.22); box-shadow: inset 0 0 0 1px #4ade8088; }
+    .preset-btn.achievement.active { background: rgba(167,139,250,.22); box-shadow: inset 0 0 0 1px #a78bfa88; }
+    .preset-btn.animated.active { background: rgba(251,113,133,.24); box-shadow: inset 0 0 0 1px #fb718588; color: #fda4af; }
+    .cat-tag {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 6px;
+        font-size: 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,.15);
+        color: var(--muted);
+        vertical-align: middle;
+    }
+    .cat-tag.discovered { border-color: #38bdf866; color: #38bdf8; }
+    .cat-tag.event { border-color: #4ade8066; color: #4ade80; }
+    .btn-fav {
+        border-color: #854d0e;
+        color: #fde047;
+    }
+    .btn-fav.active {
+        background: rgba(253,224,71,.15);
+        border-color: #fde047;
+        color: #fde047;
+    }
+    .recent-bar {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        align-items: center;
+        flex-shrink: 0;
+    }
+    .recent-label {
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: .4px;
+    }
+    .recent-chip {
+        padding: 4px 10px;
+        font-size: 11px;
+        border-radius: 12px;
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .recent-chip.active {
+        border-color: var(--accent);
+        background: var(--accent-dim);
+    }
+    .dropdown-wrap {
+        position: relative;
+        display: inline-flex;
+    }
+    .dropdown-menu {
+        display: none;
+        position: absolute;
+        top: calc(100% + 4px);
+        left: 0;
+        z-index: 50;
+        min-width: 260px;
+        max-width: 320px;
+        max-height: 220px;
+        overflow-y: auto;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        box-shadow: 0 8px 24px rgba(0,0,0,.35);
+        padding: 4px;
+    }
+    .dropdown-menu.open { display: block; }
+    .dropdown-empty {
+        padding: 10px 12px;
+        font-size: 12px;
+        color: var(--muted);
+        font-style: italic;
+    }
+    .dropdown-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 10px;
+        border: none;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+    }
+    .dropdown-item:hover { background: rgba(255,255,255,.06); }
+    .dropdown-item-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex: 1;
+        min-width: 0;
+    }
+    .dropdown-item-title {
+        flex-shrink: 0;
+        font-size: 11px;
+        color: var(--muted);
+        max-width: 120px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .sort-select {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        padding: 6px 8px;
+        font-size: 12px;
+    }
+    .copy-btn {
+        background: none;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        font-size: 13px;
+        opacity: .55;
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .copy-btn:hover { opacity: 1; filter: none; }
+    .import-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(0,0,0,.55);
+        z-index: 100;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+    }
+    .import-overlay.open { display: flex; }
+    .import-dialog {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        width: 100%;
+        max-width: 420px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .import-dialog h2 { margin: 0; font-size: 14px; color: var(--accent); }
+    .import-dialog textarea {
+        width: 100%;
+        min-height: 100px;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text);
+        padding: 8px;
+        font-family: Consolas, monospace;
+        font-size: 11px;
+        resize: vertical;
+    }
+    .import-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    .meta {
+        font-size: 11px;
+        color: var(--muted);
+        flex-shrink: 0;
+    }
+    .meta.warn { color: #fca5a5; }
+    .meta.ok { color: var(--on); }
+    .list-wrap {
+        flex: 1;
+        min-height: 0;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+    .list-head {
+        display: grid;
+        grid-template-columns: 28px 60px 60px 28px 80px 60px 1fr;
+        gap: 6px;
+        padding: 6px 10px;
+        font-size: 11px;
+        text-transform: uppercase;
+        color: var(--muted);
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+        align-items: center;
+    }
+    .list-head .col-sort {
+        background: none;
+        border: none;
+        padding: 0;
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: .2px;
+        text-align: left;
+        cursor: pointer;
+        white-space: nowrap;
+    }
+    .list-head .col-sort:hover { color: var(--text); filter: none; }
+    .list-head .col-sort.active { color: var(--accent); }
+    .list-head .col-sort .arrow { font-size: 9px; margin-left: 3px; }
+    .viewport {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        position: relative;
+    }
+    .virtual-spacer { width: 100%; pointer-events: none; }
+    .virtual-content {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+    }
+    .row {
+        display: grid;
+        grid-template-columns: 28px 60px 60px 28px 80px 60px 1fr;
+        gap: 6px;
+        padding: 7px 10px;
+        height: 40px;
+        cursor: pointer;
+        border-bottom: 1px solid rgba(58,62,71,.45);
+        align-items: center;
+    }
+    .row:hover { background: var(--hover); }
+    .row.active { background: var(--selected); }
+    .row.dim { opacity: .72; }
+    .row-id { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+    .badge {
+        display: inline-block;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1.2;
+        border: 1px solid rgba(255,255,255,.12);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+    }
+    .color-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        color: var(--muted);
+        text-transform: capitalize;
+    }
+    .swatch {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 1px solid rgba(255,255,255,.25);
+        flex-shrink: 0;
+    }
+    .row-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 500;
+    }
+    .star-btn {
+        background: none;
+        border: none;
+        padding: 0;
+        margin: 0;
+        cursor: pointer;
+        font-size: 16px;
+        line-height: 1;
+        color: var(--muted);
+        opacity: .45;
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .star-btn:hover { opacity: .85; filter: none; }
+    .star-btn.on { color: #fde047; opacity: 1; }
+    .footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        color: var(--muted);
+        flex-shrink: 0;
+    }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <h1>
+        Title Changer
+        <span class="header-pills">
+            <span id="versionPill" class="status-pill version-pill" title="Mod version">v…</span>
+            <span id="statusPill" class="status-pill off">OFF</span>
+            <span id="syncPill" class="status-pill sync-off" title="Online title sync">Sync: …</span>
+            <button id="btnSyncToggle" type="button" class="btn-sync" title="Connect or disconnect sync">Connect</button>
+            <button id="btnSyncTest" type="button" class="btn-sync" title="Check live title sync without a friend">Test sync</button>
+        </span>
+    </h1>
+
+    <div class="current">
+        <div class="current-label">Active override <span id="charLabel" style="text-transform:none;letter-spacing:0"></span></div>
+        <div id="currentValue" class="current-value none">None — your real title is shown</div>
+    </div>
+
+    <div class="recent-bar" id="recentBar">
+        <span class="recent-label">Recent</span>
+        <span class="recent-label" id="recentEmpty" style="font-style:italic">— none yet —</span>
+    </div>
+
+    <div class="toolbar">
+        <input id="search" type="search" placeholder="Filter by name, ID, rarity, or color…">
+        <div class="dropdown-wrap" id="nearbyDropdownWrap">
+            <button id="btnNearby" type="button" title="Copy title from a nearby player">Copy nearby ▾</button>
+            <div id="nearbyMenu" class="dropdown-menu" role="menu"></div>
+        </div>
+        <select id="sortBy" class="sort-select" title="Sort order">
+            <option value="rarity">Sort: Rare first</option>
+            <option value="rarity-desc">Sort: Common first</option>
+            <option value="name-asc">Sort: Name A→Z</option>
+            <option value="name-desc">Sort: Name Z→A</option>
+            <option value="apply">Sort: Apply ID</option>
+            <option value="apply-desc">Sort: Apply ID Z→A</option>
+            <option value="string">Sort: String ID</option>
+            <option value="color">Sort: Color</option>
+            <option value="favorites-first">Sort: Favorites first</option>
+        </select>
+        <button id="btnFavorites" class="btn-fav" title="Show favorites only">★ Favorites</button>
+        <button id="btnExportFav" title="Copy favorites JSON to clipboard">Export ★</button>
+        <button id="btnImportFav" title="Import favorites from JSON">Import ★</button>
+        <button id="btnRefresh" class="primary">Refresh from server</button>
+        <button id="btnDisable" class="danger">Disable</button>
+    </div>
+
+    <div class="presets" id="presetsBar">
+        <span class="presets-label">Rarity</span>
+        <button type="button" class="preset-btn active" data-rarity="">All</button>
+        <button type="button" class="preset-btn common" data-rarity="Common">Common</button>
+        <button type="button" class="preset-btn rare" data-rarity="Rare">Rare</button>
+    </div>
+
+    <div class="filters">
+        <label><input id="titlesOnly" type="checkbox" checked> Titles only (recommended)</label>
+    </div>
+
+    <div id="meta" class="meta">Loading titles…</div>
+
+    <div class="list-wrap">
+        <div class="list-head" id="listHead">
+            <button type="button" class="col-sort" data-sort="favorites-first" title="Sort by favorites">★</button>
+            <button type="button" class="col-sort" data-sort="string" title="Sort by string ID">String</button>
+            <button type="button" class="col-sort" data-sort="apply" title="Sort by apply ID">Apply</button>
+            <span></span>
+            <button type="button" class="col-sort" data-sort="rarity" title="Sort by rarity">Rarity</button>
+            <button type="button" class="col-sort" data-sort="color" title="Sort by color">Color</button>
+            <button type="button" class="col-sort" data-sort="name" title="Sort by name">Name</button>
+        </div>
+        <div id="viewport" class="viewport">
+            <div id="spacer" class="virtual-spacer"></div>
+            <div id="content" class="virtual-content"></div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <span>Ctrl+Shift+T · !title ui · !title copy [name] · Copy nearby ▾ in toolbar</span>
+        <button id="btnClose" class="primary">Close</button>
+    </div>
+</div>
+
+<div id="importOverlay" class="import-overlay">
+    <div class="import-dialog">
+        <h2>Import favorites</h2>
+        <p style="margin:0;font-size:12px;color:var(--muted)">Paste JSON from Export ★ (<code>{"favorites":[...]}</code>)</p>
+        <textarea id="importText" placeholder='{"version":1,"favorites":[99315411]}'></textarea>
+        <div class="import-actions">
+            <button type="button" id="btnImportCancel">Cancel</button>
+            <button type="button" id="btnImportMerge" class="primary">Merge</button>
+            <button type="button" id="btnImportReplace">Replace all</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const { ipcRenderer, clipboard } = require('electron');
+const path = require('path');
+const titleData = require(path.join(__dirname, '..', 'title_data.js'));
+
+const ROW_H = 40;
+const RECENT_MAX = 3;
+const TITLE_KINDS = new Set(['title']);
+const RARITY_ORDER = {
+    'Legendary': 0, 'Unique': 1, 'Very Rare': 2, 'Rare': 3, 'Special': 4,
+    'Uncommon': 5, 'Shiny': 6, 'Common': 7, '—': 8,
+};
+const CATEGORY_LABELS = {
+    discovered: 'Discovered',
+    event: 'Event',
+    achievement: 'Achievement',
+    special: 'Special',
+    animated: 'Animated titles',
+    'title-data': 'Database',
+};
+
+let allTitles = [];
+let viewTitles = [];
+let state = { version: null, desiredTitle: null, favorites: [], recent: [], sortBy: 'id', syncStatus: 'disconnected', characterName: null, nearbyPlayers: [] };
+let favoritesSet = new Set();
+let filterTimer = null;
+let refreshBusy = false;
+let activeRarity = '';
+let favoritesOnly = false;
+let sortBy = 'rarity';
+
+const viewport = document.getElementById('viewport');
+const spacer = document.getElementById('spacer');
+const content = document.getElementById('content');
+const metaEl = document.getElementById('meta');
+const currentEl = document.getElementById('currentValue');
+const charLabel = document.getElementById('charLabel');
+const statusPill = document.getElementById('statusPill');
+const versionPill = document.getElementById('versionPill');
+const syncPill = document.getElementById('syncPill');
+const btnSyncToggle = document.getElementById('btnSyncToggle');
+const searchEl = document.getElementById('search');
+const sortByEl = document.getElementById('sortBy');
+const titlesOnlyEl = document.getElementById('titlesOnly');
+const btnRefresh = document.getElementById('btnRefresh');
+const btnFavorites = document.getElementById('btnFavorites');
+const btnExportFav = document.getElementById('btnExportFav');
+const btnImportFav = document.getElementById('btnImportFav');
+const presetsBar = document.getElementById('presetsBar');
+const recentBar = document.getElementById('recentBar');
+const recentEmpty = document.getElementById('recentEmpty');
+const nearbyDropdownWrap = document.getElementById('nearbyDropdownWrap');
+const btnNearby = document.getElementById('btnNearby');
+const nearbyMenu = document.getElementById('nearbyMenu');
+const importOverlay = document.getElementById('importOverlay');
+const importText = document.getElementById('importText');
+
+function formatCategory(cat) {
+    if (!cat) return '';
+    return CATEGORY_LABELS[cat] || cat;
+}
+
+function isPlaceholderName(name) {
+    return !name || /^Title #\d+$/.test(String(name).trim());
+}
+
+function looksLikeDescription(name) {
+    const n = String(name || '').trim();
+    if (!n || isPlaceholderName(n) || /^unknown$/i.test(n) || /^Entry_\d+$/i.test(n) || /^[\s?.\-_*#]+$/.test(n)) return true;
+    if (/unique title\.?\s*colou?r:/i.test(n)) return true;
+    if (/leaderboard/i.test(n)) return true;
+    if (/if shown/i.test(n)) return true;
+    if (/^\(?bts\)?$/i.test(n)) return true;
+    if (n.length > 42) return true;
+    if (/^(find |defeat |achieve |climb |caught |place on |read |first place)/i.test(n)) return true;
+    if (/without dying|times in /i.test(n)) return true;
+    if (/\.$/.test(n) && n.split(/\s+/).length > 5) return true;
+    return false;
+}
+
+function isEventApplyId(id) {
+    const n = Number(id);
+    return Number.isFinite(n) && n >= 99000 && n < 100000;
+}
+
+function isAnimatedTitle(t) {
+    return titleData.isAnimatedTitle(t, allTitles);
+}
+
+let wearableCache = null;
+let wearableCacheSrc = null;
+
+function invalidateUiCaches() {
+    wearableCache = null;
+    wearableCacheSrc = null;
+    if (typeof titleData.invalidateAnimatedCache === 'function') titleData.invalidateAnimatedCache();
+}
+
+function isWearableTitle(t) {
+    if (!t) return false;
+    if (t.kind && t.kind !== 'title') return false;
+    if (looksLikeDescription(t.name)) return false;
+    if (isEventApplyId(t.applyId) || isEventApplyId(Math.floor(Number(t.id) / 1000))) return false;
+    if (titleData.isHiddenNonWearableTitle(t, allTitles)) return false;
+    return true;
+}
+
+function syncFavoritesSet() {
+    favoritesSet = new Set((state.favorites || []).map(Number));
+}
+
+function isFavorite(id) {
+    return favoritesSet.has(Number(id));
+}
+
+function applyIdFor(t) {
+    return t.applyId != null ? t.applyId : (t.id >= 1000 && t.kind === 'title' ? Math.floor(t.id / 1000) : t.id);
+}
+
+function displayRarity(t) {
+    return titleData.displayRarity(t, allTitles);
+}
+
+function displayColor(t) {
+    return titleData.displayColor(t, allTitles);
+}
+
+function displayHex(t) {
+    return titleData.displayHex(t, allTitles);
+}
+
+function titleRowScore(t) {
+    let s = 0;
+    const suf = Number(t.id) % 1000;
+    const name = String(t.name || '');
+    if (t.kind === 'title') s += 100;
+    if (!isPlaceholderName(name)) s += 50;
+    if (looksLikeDescription(name)) s -= 200;
+    if (/personal title/i.test(name) || /leaderboard/i.test(name)) s -= 80;
+    const animated = isAnimatedTitle(t);
+    if (animated && /contest|unknown/i.test(name)) s -= 40;
+    if (animated && suf === 5 && !looksLikeDescription(name)) s += 55;
+    const rarityRank = RARITY_ORDER[animated ? 'Rare' : displayRarity(t)];
+    s += (rarityRank != null ? (8 - rarityRank) : 0);
+    if (suf === 1) s += 16;
+    else if (suf === 501) s += 8;
+    else if (suf === 411) s += 12;
+    else if (suf === 101 || suf === 201) s += 10;
+    else if (suf === 5) s += 20;
+    return s;
+}
+
+function dedupeByApplyId(list) {
+    const best = new Map();
+    const scores = new Map();
+    const scoreOf = (t) => {
+        let s = scores.get(t);
+        if (s == null) {
+            s = titleRowScore(t);
+            scores.set(t, s);
+        }
+        return s;
+    };
+    for (const t of list) {
+        const key = applyIdFor(t);
+        const prev = best.get(key);
+        if (!prev || scoreOf(t) > scoreOf(prev)) best.set(key, t);
+    }
+    return [...best.values()];
+}
+
+function titleByStringId(id) {
+    const num = Number(id);
+    return allTitles.find((t) => t.id === num) || null;
+}
+
+function flashMeta(msg, ok) {
+    metaEl.className = 'meta ' + (ok ? 'ok' : '');
+    metaEl.textContent = msg;
+}
+
+function copyApplyId(applyId) {
+    const text = String(applyId);
+    clipboard.writeText(text);
+    flashMeta(`Copied apply id ${text}`, true);
+}
+
+function refreshSyncUi() {
+    const s = state.syncStatus || 'disconnected';
+    const labels = {
+        connected: 'Sync: ON',
+        connecting: 'Sync: …',
+        disconnected: 'Sync: OFF',
+        disabled: 'Sync: disabled',
+        unavailable: 'Sync: N/A',
+    };
+    syncPill.textContent = labels[s] || 'Sync: …';
+    syncPill.className = 'status-pill '
+        + (s === 'connected' ? 'sync-connected'
+            : s === 'connecting' ? 'sync-connecting'
+            : s === 'disabled' || s === 'unavailable' ? 'sync-disabled'
+            : 'sync-off');
+    if (s === 'connected') {
+        btnSyncToggle.textContent = 'Disconnect';
+        btnSyncToggle.disabled = false;
+        btnSyncToggle.title = 'Disconnect from title sync server';
+    } else if (s === 'disabled' || s === 'unavailable') {
+        btnSyncToggle.textContent = 'Connect';
+        btnSyncToggle.disabled = true;
+    } else {
+        btnSyncToggle.textContent = 'Connect';
+        btnSyncToggle.disabled = false;
+        btnSyncToggle.title = 'Connect to title sync server';
+    }
+}
+
+function setNearbyMenuOpen(open) {
+    nearbyMenu.classList.toggle('open', open);
+    btnNearby.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function renderNearby() {
+    const nearby = state.nearbyPlayers || [];
+    nearbyMenu.innerHTML = '';
+
+    if (!nearby.length) {
+        btnNearby.textContent = 'Copy nearby ▾';
+        btnNearby.title = 'No titled players in range';
+        const empty = document.createElement('div');
+        empty.className = 'dropdown-empty';
+        empty.textContent = 'No players in range — walk closer or have them re-enter view.';
+        nearbyMenu.appendChild(empty);
+        return;
+    }
+
+    btnNearby.textContent = `Copy nearby (${nearby.length}) ▾`;
+    btnNearby.title = 'Copy title from a nearby player';
+
+    for (const player of nearby) {
+        const hit = titleByApplyId(player.applyId ?? player.title);
+        const titleLabel = hit ? hit.name : `#${player.applyId}`;
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'dropdown-item';
+        item.role = 'menuitem';
+        item.title = hit
+            ? `${player.name}: ${hit.name} (apply ${player.applyId})`
+            : `${player.name}: apply id ${player.applyId}`;
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'dropdown-item-name';
+        nameEl.textContent = player.name;
+
+        const titleEl = document.createElement('span');
+        titleEl.className = 'dropdown-item-title';
+        titleEl.textContent = titleLabel;
+        if (hit?.hex) titleEl.style.color = hit.hex;
+
+        item.appendChild(nameEl);
+        item.appendChild(titleEl);
+        item.addEventListener('click', () => {
+            setNearbyMenuOpen(false);
+            ipcRenderer.send('tc-copy-nearby', { gameId: player.gameId, name: player.name });
+            flashMeta(`Copying title from ${player.name}…`, true);
+        });
+        nearbyMenu.appendChild(item);
+    }
+}
+
+function renderRecent() {
+    for (const el of recentBar.querySelectorAll('.recent-chip')) el.remove();
+    const recent = (state.recent || []).slice(0, RECENT_MAX);
+    recentEmpty.style.display = recent.length ? 'none' : 'inline';
+
+    for (const entry of recent) {
+        const t = titleByStringId(entry.id) || titleByApplyId(entry.applyId);
+        const applyId = entry.applyId != null ? entry.applyId : (t ? applyIdFor(t) : null);
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'recent-chip'
+            + (state.desiredTitle === applyId ? ' active' : '');
+        chip.textContent = t ? t.name : (`#${applyId ?? entry.id}`);
+        chip.title = t ? `${t.name} (apply ${applyId})` : `Apply id ${applyId ?? entry.id}`;
+        chip.style.borderColor = t && t.hex ? t.hex + '88' : '';
+        chip.addEventListener('click', () => {
+            ipcRenderer.send('tc-select', { id: t ? t.id : (entry.id || applyId), kind: t && t.kind, name: t && t.name });
+        });
+        recentBar.appendChild(chip);
+    }
+}
+
+function sortColumnOf(mode) {
+    const m = String(mode || 'rarity');
+    if (m.startsWith('name')) return 'name';
+    if (m.startsWith('rarity')) return 'rarity';
+    if (m.startsWith('apply')) return 'apply';
+    if (m.startsWith('string')) return 'string';
+    if (m.startsWith('color')) return 'color';
+    if (m.startsWith('favorites')) return 'favorites-first';
+    return 'rarity';
+}
+
+function sortDirOf(mode) {
+    return /desc$/.test(String(mode || '')) ? 'desc' : 'asc';
+}
+
+function normalizeSortMode(mode) {
+    if (!mode || mode === 'id') return 'rarity';
+    if (mode === 'name') return 'name-asc';
+    return mode;
+}
+
+function toggleSortColumn(col) {
+    const cur = sortColumnOf(sortBy);
+    const dir = sortDirOf(sortBy);
+    if (col === 'favorites-first') {
+        sortBy = 'favorites-first';
+        return;
+    }
+    if (cur === col) {
+        sortBy = dir === 'asc' ? `${col === 'name' ? 'name' : col}-desc` : (col === 'name' ? 'name-asc' : col);
+    } else {
+        sortBy = col === 'name' ? 'name-asc' : col;
+    }
+}
+
+function refreshSortHeaders() {
+    const col = sortColumnOf(sortBy);
+    const dir = sortDirOf(sortBy);
+    const arrow = dir === 'desc' ? '▼' : '▲';
+    for (const btn of document.querySelectorAll('#listHead .col-sort')) {
+        const key = btn.dataset.sort;
+        const on = key === col;
+        btn.classList.toggle('active', on);
+        const label = btn.dataset.label || btn.textContent.replace(/[▲▼]\s*$/, '').trim();
+        btn.dataset.label = label;
+        btn.innerHTML = on ? `${label}<span class="arrow">${arrow}</span>` : label;
+    }
+    if (sortByEl) {
+        if (![...sortByEl.options].some((o) => o.value === sortBy)) {
+            const extra = document.createElement('option');
+            extra.value = sortBy;
+            extra.textContent = `Sort: ${col}`;
+            sortByEl.appendChild(extra);
+        }
+        if (sortByEl.value !== sortBy) sortByEl.value = sortBy;
+    }
+}
+
+function sortTitles(list) {
+    const mode = normalizeSortMode(sortBy);
+    const col = sortColumnOf(mode);
+    const dir = sortDirOf(mode);
+    const sign = dir === 'desc' ? -1 : 1;
+    const sorted = list.slice();
+    sorted.sort((a, b) => {
+        let cmp = 0;
+        if (col === 'name') cmp = String(a.name || '').localeCompare(String(b.name || ''));
+        else if (col === 'rarity') {
+            const ra = RARITY_ORDER[displayRarity(a)] != null ? RARITY_ORDER[displayRarity(a)] : 99;
+            const rb = RARITY_ORDER[displayRarity(b)] != null ? RARITY_ORDER[displayRarity(b)] : 99;
+            cmp = ra - rb;
+            if (!cmp) cmp = applyIdFor(a) - applyIdFor(b);
+        } else if (col === 'apply') cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
+        else if (col === 'string') cmp = Number(a.id) - Number(b.id);
+        else if (col === 'color') cmp = String(displayColor(a) || '').localeCompare(String(displayColor(b) || ''));
+        else if (col === 'favorites-first') {
+            cmp = (isFavorite(a.id) ? 0 : 1) - (isFavorite(b.id) ? 0 : 1);
+            if (!cmp) cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
+        } else {
+            const ra = RARITY_ORDER[displayRarity(a)] != null ? RARITY_ORDER[displayRarity(a)] : 99;
+            const rb = RARITY_ORDER[displayRarity(b)] != null ? RARITY_ORDER[displayRarity(b)] : 99;
+            cmp = ra - rb;
+            if (!cmp) cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
+        }
+        return cmp * sign;
+    });
+    return sorted;
+}
+
+function titleByApplyId(applyId) {
+    if (applyId == null) return null;
+    const num = Number(applyId);
+    const matches = allTitles.filter((t) => t.applyId === num || t.id === num);
+    if (!matches.length) return null;
+    const ranked = matches.filter((t) => t.kind === 'title' && !isPlaceholderName(t.name) && !looksLikeDescription(t.name));
+    if (ranked.length) return ranked.sort((a, b) => titleRowScore(b) - titleRowScore(a))[0];
+    return matches.find((t) => t.kind === 'title' && !isPlaceholderName(t.name))
+        || matches.find((t) => !isPlaceholderName(t.name))
+        || matches.find((t) => t.kind === 'title')
+        || matches[0];
+}
+
+function badgeStyle(t) {
+    const rarity = displayRarity(t);
+    const hex = rarity === 'Rare' ? '#f87171' : (displayColor(t) === 'gold' || displayColor(t) === 'yellow' ? '#fbbf24' : '#e8eaed');
+    return `background:${hex}22;color:${hex};border-color:${hex}55`;
+}
+
+function refreshVersionUi() {
+    let ver = state.version;
+    if (!ver) {
+        try { ver = require(path.join(__dirname, '..', 'module.json')).version; } catch (_) {}
+    }
+    versionPill.textContent = ver ? `v${ver}` : 'v?';
+    versionPill.title = ver ? `Title Changer v${ver}` : 'Mod version';
+}
+
+function refreshCurrent() {
+    refreshVersionUi();
+    const active = state.desiredTitle !== null && state.desiredTitle !== undefined;
+    statusPill.textContent = active ? 'ON' : 'OFF';
+    statusPill.className = 'status-pill ' + (active ? 'on' : 'off');
+
+    charLabel.textContent = state.characterName
+        ? ` · ${state.characterName}`
+        : '';
+
+    refreshSyncUi();
+    renderRecent();
+    renderNearby();
+
+    if (!active) {
+        currentEl.textContent = 'None — your real title is shown';
+        currentEl.className = 'current-value none';
+        return;
+    }
+
+    const hit = titleByApplyId(state.desiredTitle);
+    currentEl.className = 'current-value';
+    if (hit) {
+        currentEl.innerHTML = `<span style="color:${displayHex(hit)}">${hit.name}</span> <span style="color:var(--muted);font-size:12px">(apply id ${hit.applyId ?? state.desiredTitle}, ${displayRarity(hit)}, ${displayColor(hit)})</span>`;
+    } else {
+        currentEl.textContent = `Apply id #${state.desiredTitle}`;
+    }
+}
+
+function wearableUniverse() {
+    if (wearableCache && wearableCacheSrc === allTitles) return wearableCache;
+    wearableCache = dedupeByApplyId(allTitles.filter((t) => isWearableTitle(t)));
+    wearableCacheSrc = allTitles;
+    return wearableCache;
+}
+
+function refreshPresetTabs() {
+    const universe = wearableUniverse();
+    const rarityCounts = {};
+    for (const t of universe) {
+        const rarity = displayRarity(t);
+        rarityCounts[rarity] = (rarityCounts[rarity] || 0) + 1;
+    }
+
+    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
+        const rarity = btn.dataset.rarity;
+        if (rarity === undefined) continue;
+        if (!rarity) {
+            btn.textContent = `All (${universe.length})`;
+            continue;
+        }
+        const n = rarityCounts[rarity] || 0;
+        btn.hidden = n === 0;
+        btn.textContent = `${rarity} (${n})`;
+        if (n === 0 && activeRarity === rarity) activeRarity = '';
+    }
+    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
+        btn.classList.toggle('active', (btn.dataset.rarity || '') === activeRarity);
+    }
+}
+
+function applyFilter(opts) {
+    const keepScroll = !!(opts && opts.keepScroll);
+    const prevScroll = viewport.scrollTop;
+    refreshPresetTabs();
+    const q = searchEl.value.trim().toLowerCase();
+    const titlesOnly = titlesOnlyEl.checked;
+    const source = titlesOnly ? wearableUniverse() : allTitles;
+
+    viewTitles = source.filter((t) => {
+        if (t.kind === 'title' || !t.kind) {
+            if (!isWearableTitle(t)) return false;
+        } else if (titlesOnly) {
+            return false;
+        }
+        if (activeRarity && displayRarity(t) !== activeRarity) return false;
+        if (favoritesOnly && !isFavorite(t.id)) return false;
+        if (!q) return true;
+        return String(t.id).includes(q)
+            || String(applyIdFor(t)).includes(q)
+            || t.name.toLowerCase().includes(q)
+            || (t.rarity && t.rarity.toLowerCase().includes(q))
+            || (t.color && t.color.toLowerCase().includes(q))
+            || (t.category && formatCategory(t.category).toLowerCase().includes(q));
+    });
+
+    viewTitles = sortTitles(viewTitles);
+    refreshSortHeaders();
+
+    const favCount = favoritesSet.size;
+    let meta = `${viewTitles.length.toLocaleString()} title${viewTitles.length === 1 ? '' : 's'}`;
+    if (activeRarity) meta += ` · ${activeRarity}`;
+    if (favoritesOnly) meta += ' · favorites';
+    if (favCount) meta += ` · ${favCount} starred`;
+    meta += ' · click row to apply · ★ to favorite · Copy nearby ▾';
+
+    metaEl.className = 'meta';
+    metaEl.textContent = meta;
+    spacer.style.height = `${viewTitles.length * ROW_H}px`;
+    viewport.scrollTop = keepScroll ? prevScroll : 0;
+    renderVisible();
+}
+
+function setRarityPreset(rarity) {
+    activeRarity = rarity;
+    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
+        btn.classList.toggle('active', btn.dataset.rarity === rarity);
+    }
+    applyFilter();
+}
+
+function toggleFavoritesOnly() {
+    favoritesOnly = !favoritesOnly;
+    btnFavorites.classList.toggle('active', favoritesOnly);
+    applyFilter();
+}
+
+function renderVisible() {
+    const scrollTop = viewport.scrollTop;
+    const height = viewport.clientHeight;
+    const start = Math.max(0, Math.floor(scrollTop / ROW_H) - 8);
+    const end = Math.min(viewTitles.length, Math.ceil((scrollTop + height) / ROW_H) + 8);
+
+    content.style.transform = `translateY(${start * ROW_H}px)`;
+    content.innerHTML = '';
+
+    const frag = document.createDocumentFragment();
+    for (let i = start; i < end; i++) {
+        const t = viewTitles[i];
+        const row = document.createElement('div');
+        const applyId = applyIdFor(t);
+        const fav = isFavorite(t.id);
+        row.className = 'row'
+            + (state.desiredTitle === applyId ? ' active' : '')
+            + (t.kind && !TITLE_KINDS.has(t.kind) ? ' dim' : '');
+        row.style.height = `${ROW_H}px`;
+
+        const nameColor = displayHex(t);
+        const catLabel = t.discovered || t.category ? formatCategory(t.category || 'discovered') : '';
+        const catClass = t.category || (t.discovered ? 'discovered' : '');
+        row.innerHTML = `
+            <button type="button" class="star-btn${fav ? ' on' : ''}" title="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '★' : '☆'}</button>
+            <span class="row-id">${t.id}</span>
+            <span class="row-id">${applyId}</span>
+            <button type="button" class="copy-btn" title="Copy apply id">📋</button>
+            <span><span class="badge" style="${badgeStyle(t)}">${displayRarity(t) || '—'}</span></span>
+            <span class="color-chip"><span class="swatch" style="background:${nameColor}"></span>${displayColor(t)}</span>
+            <span class="row-name" style="color:${nameColor}" title="${t.name.replace(/"/g, '&quot;')}"></span>
+        `;
+        const nameEl = row.querySelector('.row-name');
+        nameEl.textContent = t.name;
+        if (catLabel) {
+            const tag = document.createElement('span');
+            tag.className = `cat-tag${catClass ? ` ${catClass}` : ''}`;
+            tag.textContent = catLabel;
+            nameEl.appendChild(tag);
+        }
+        row.querySelector('.star-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            ipcRenderer.send('tc-toggle-favorite', t.id);
+        });
+        row.querySelector('.copy-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            copyApplyId(applyId);
+        });
+        row.addEventListener('click', () => ipcRenderer.send('tc-select', { id: t.id, kind: t.kind, name: t.name }));
+        frag.appendChild(row);
+    }
+    content.appendChild(frag);
+}
+
+function setTitles(list) {
+    allTitles = Array.isArray(list) ? list.slice() : [];
+    invalidateUiCaches();
+    applyFilter({ keepScroll: true });
+    refreshCurrent();
+}
+
+function applyStateFromMain(data) {
+    const prevFav = JSON.stringify(state.favorites || []);
+    const prevSort = state.sortBy;
+    const prevDesired = state.desiredTitle;
+    state = data || { desiredTitle: null, favorites: [], recent: [], sortBy: 'id' };
+    syncFavoritesSet();
+    sortBy = normalizeSortMode(state.sortBy || 'rarity');
+    if (sortByEl.value !== sortBy) sortByEl.value = sortBy;
+    refreshCurrent();
+    const favChanged = JSON.stringify(state.favorites || []) !== prevFav;
+    const sortChanged = (state.sortBy || 'id') !== (prevSort || 'id');
+    const desiredChanged = state.desiredTitle !== prevDesired;
+    if (favChanged || sortChanged) applyFilter({ keepScroll: true });
+    else if (desiredChanged) renderVisible();
+}
+
+viewport.addEventListener('scroll', () => renderVisible(), { passive: true });
+window.addEventListener('resize', () => renderVisible());
+
+searchEl.addEventListener('input', () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(applyFilter, 80);
+});
+titlesOnlyEl.addEventListener('change', applyFilter);
+btnFavorites.addEventListener('click', toggleFavoritesOnly);
+
+btnNearby.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setNearbyMenuOpen(!nearbyMenu.classList.contains('open'));
+});
+
+document.addEventListener('click', (e) => {
+    if (!nearbyDropdownWrap.contains(e.target)) setNearbyMenuOpen(false);
+});
+
+sortByEl.addEventListener('change', () => {
+    sortBy = normalizeSortMode(sortByEl.value);
+    ipcRenderer.send('tc-set-sort', sortBy);
+    applyFilter();
+});
+
+document.getElementById('listHead').addEventListener('click', (e) => {
+    const btn = e.target.closest('.col-sort');
+    if (!btn) return;
+    toggleSortColumn(btn.dataset.sort);
+    ipcRenderer.send('tc-set-sort', sortBy);
+    applyFilter({ keepScroll: true });
+});
+
+btnSyncToggle.addEventListener('click', () => {
+    if (state.syncStatus === 'connected') {
+        ipcRenderer.send('tc-sync-disconnect');
+    } else {
+        ipcRenderer.send('tc-sync-connect');
+    }
+});
+
+document.getElementById('btnSyncTest').addEventListener('click', () => {
+    flashMeta('Testing live title sync…', true);
+    ipcRenderer.send('tc-sync-test');
+});
+
+ipcRenderer.on('tc-sync-test-result', (_e, result) => {
+    const checks = (result && result.checks) || [];
+    const failed = checks.filter((c) => !c.ok).map((c) => c.name);
+    if (result && result.ok) {
+        flashMeta('Live sync ready. Chat has the full PASS list. A friend still needed for the final visual check.', true);
+    } else {
+        flashMeta(`Live sync not ready: ${failed.join(', ') || 'unknown'}. Check chat for FAIL lines.`, false);
+    }
+});
+
+btnExportFav.addEventListener('click', () => {
+    ipcRenderer.send('tc-export-favorites');
+});
+
+btnImportFav.addEventListener('click', () => {
+    importText.value = '';
+    importOverlay.classList.add('open');
+    importText.focus();
+});
+
+document.getElementById('btnImportCancel').onclick = () => importOverlay.classList.remove('open');
+
+document.getElementById('btnImportMerge').onclick = () => {
+    try {
+        const data = JSON.parse(importText.value.trim());
+        const ids = data.favorites || data;
+        ipcRenderer.send('tc-import-favorites', { favorites: ids, mode: 'merge' });
+        importOverlay.classList.remove('open');
+        flashMeta('Favorites merged.', true);
+    } catch (_) {
+        flashMeta('Invalid JSON — check format.', false);
+    }
+};
+
+document.getElementById('btnImportReplace').onclick = () => {
+    try {
+        const data = JSON.parse(importText.value.trim());
+        const ids = data.favorites || data;
+        ipcRenderer.send('tc-import-favorites', { favorites: ids, mode: 'replace' });
+        importOverlay.classList.remove('open');
+        flashMeta('Favorites replaced.', true);
+    } catch (_) {
+        flashMeta('Invalid JSON — check format.', false);
+    }
+};
+
+ipcRenderer.on('tc-favorites-export', (_e, data) => {
+    const json = JSON.stringify(data, null, 2);
+    clipboard.writeText(json);
+    flashMeta(`Copied ${data.favorites.length} favorite(s) to clipboard.`, true);
+});
+
+presetsBar.addEventListener('click', (e) => {
+    const btn = e.target.closest('.preset-btn');
+    if (!btn) return;
+    setRarityPreset(btn.dataset.rarity || '');
+});
+
+btnRefresh.addEventListener('click', () => {
+    if (refreshBusy) return;
+    refreshBusy = true;
+    btnRefresh.disabled = true;
+    metaEl.className = 'meta';
+    metaEl.textContent = 'Refreshing from game DataCenter… (client must be running)';
+    ipcRenderer.send('tc-refresh');
+});
+
+document.getElementById('btnDisable').onclick = () => ipcRenderer.send('tc-disable');
+document.getElementById('btnClose').onclick = () => window.close();
+
+ipcRenderer.on('tc-state', (_e, data) => applyStateFromMain(data));
+
+ipcRenderer.on('tc-titles', (_e, list) => setTitles(list));
+
+ipcRenderer.on('tc-refresh-result', (_e, result) => {
+    refreshBusy = false;
+    btnRefresh.disabled = false;
+    metaEl.className = 'meta ' + (result && result.ok ? 'ok' : 'warn');
+    metaEl.textContent = (result && result.message) || 'Refresh finished.';
+});
+
+try {
+    const modMeta = require(path.join(__dirname, '..', 'module.json'));
+    if (modMeta?.version) {
+        state.version = modMeta.version;
+        refreshVersionUi();
+    }
+} catch (_) {}
+
+try {
+    if (Array.isArray(fallback) && fallback.length) setTitles(fallback);
+} catch (_) {}
+
+ipcRenderer.send('tc-request-titles');
+ipcRenderer.send('tc-request-state');
+</script>
+</body>
+</html>

@@ -1,0 +1,176 @@
+# Title Changer — Changelog
+
+## 3.32 (2026-08-23)
+
+### Added
+- **Test sync** button — checks Unicast, publish, and live hooks without a friend standing there
+
+---
+
+## 3.31 (2026-08-23)
+
+### Fixed
+- **Live friend titles** — a later Unicast user-list refresh no longer overwrites a title they just changed in front of you
+
+---
+
+## 3.30 (2026-08-23)
+
+### Fixed
+- Hidden more achievement names that have no nameplate (Uncaught Exception, Blitz Barrage, Master of the Rift, Throne of Shadows, and the rest you listed)
+
+---
+
+## 3.29 (2026-08-23)
+
+### Changed
+- **All** lists Rare titles first
+- Column headers (★, String, Apply, Rarity, Color, Name) are clickable to sort; click again to reverse
+
+---
+
+## 3.28 (2026-08-23)
+
+### Fixed
+- GUI lag — rarity checks no longer scan the full list for every row, and sync updates no longer rebuild the list
+
+---
+
+## 3.27 (2026-08-23)
+
+### Fixed
+- Restored working titles that were hidden with Perfectionist. Only **Perfectionist** (`540007`) stays hidden
+
+---
+
+## 3.26 (2026-08-23)
+
+### Fixed
+- **Perfectionist** and other leaderboard achievement names are hidden from the wearable list (they have no nameplate)
+
+---
+
+## 3.25 (2026-08-23)
+
+### Fixed
+- **Blank nameplate** — achievement names like Perfectionist (`540007`) are not TitleData titles, so applying them showed nothing. Those entries are no longer applied or listed as wearable
+
+---
+
+## 3.24 (2026-08-23)
+
+### Changed
+- Gold / yellow titles (Bloody God, Void Emperor, anniversary, FLAME of WILL) are **Common**
+- Animated titles in **Rare** display as red, using the real wearable name (Ace, Colosseum Grand Champion, …)
+
+---
+
+## 3.23 (2026-08-23)
+
+### Changed
+- **Common** is white and gold nameplates only
+- **Rare** is animated titles, grand champions, and 1st-place leaderboard titles
+- Removed the **Animated titles** tab — those titles now live in Rare
+
+---
+
+## 3.22 (2026-08-23)
+
+### Fixed
+- **Rare tab** no longer lists simple white titles. `xxx501` strings are alt names for the same title, not a real Rare grade
+
+---
+
+## 3.21 (2026-08-23)
+
+### Fixed
+- **Refresh from server** uses the live connected client (Agaia while you are on Agaia) and no longer merges old Asura/learned titles that are not in that dump
+- **Empty titles removed** — Unknown, `Title #…`, blank, and placeholder rows are dropped on refresh and hidden in the list
+
+---
+
+## 3.20 (2026-08-23)
+
+### Changed
+- **Category row** — removed Discovered / Event / Special / Achievement tabs. Special stays as a **rarity** filter. Animated titles stays.
+- **Asura event titles hidden** — Leaflet, Easter Bunny, Crownbreaker, Shandra's Bane (99xxx) no longer show on Agaia, including after Refresh from server
+
+---
+
+## 3.19 (2026-08-23)
+
+### Added
+- **Animated titles** tab — shiny/aura titles like The Colosseum Grand Champion (fire), Void Emperor, FLAME of WILL, Bloody God, Ace, anniversary titles
+
+---
+
+## 3.18 (2026-08-23)
+
+### Fixed
+- **Dead titles hidden** — leaderboard descriptions, sentence-junk, placeholders, and official event ids that do nothing on Agaia are removed from the list
+- **Empty rarity tabs hidden** — Legendary / Unique (and any other 0-count tab) no longer show
+- **Selecting a title no longer jumps the list to the top**
+- **Rarity tabs are always colored** by rarity (white / orange / red / gold / purple / yellow)
+
+---
+
+## 3.17 (2026-08-23)
+
+### Fixed
+- **Fake Special rarity** — `xxx005` string variants are no longer stamped Special (they are the same title as the Common/Rare row)
+- **Agaia / high apply ids** — only real event ids (`99000–99999`) count as Event/Special, not every id `>= 99000`
+- **GUI duplicates** — Titles-only view shows one row per apply id
+- **Very Rare** — suffix `411` event titles (Crownbreaker, Shandra's Bane) stay Very Rare instead of Special
+
+### Note
+- **Legendary / Unique** filters stay empty: Agaia title data has no wearable titles with those grades. The old hits were descriptions and riding-skill strings, hidden by Titles only.
+
+---
+
+## 3.16 (2026-06-11)
+
+### Fixed
+- **Crash near friends** — title sync no longer spammed duplicate `S_APPLY_TITLE` packets every time relay data was re-ingested (same title re-applied with `forceApply` in a loop)
+- Peer title apply is **deduped and throttled** (max once per 3s per player for the same title)
+- Removed double-send on every peer title apply
+- **Debounced** GUI updates and `titles.json` saves when auto-discovering nearby titles (avoids IPC/file storms with UI open)
+
+---
+
+## 3.15 (2026-06-11)
+
+### Fixed
+- **Event title names** — apply id **99306** now resolves to **Easter Bunny** (string id **99124632**), not fake `99306001` / `Title #99306`
+- Event titles (99xxx) no longer guess achievement-style string ids (`applyId * 1000 + 1`); uses TitleData, apply map, and StrSheet cache instead
+- Wrong placeholder rows like `99306001` are removed when the real string id is found
+
+---
+
+## 3.14 (2026-06-11)
+
+### Changed
+- **Recent titles** — max **3** shown in the GUI (was 12)
+- **Nearby players** — removed from the main layout; moved into a **Copy nearby** dropdown in the toolbar
+
+---
+
+## 3.13 (2026-06-11)
+
+### Added
+- **Auto-discover numeric titles** — unknown apply ids from nearby players, copy, or `!title <id>` are looked up, named, and saved automatically
+- **Categories** — discovered titles get `discovered`, `event`, `achievement`, or `special` based on id / source
+- **GUI category filters** — Discovered, Event, Achievement, Special presets
+- **Category badges** on title rows in the list
+- **Version display** in GUI header and `!title version` command
+
+### Fixed
+- **Apply id vs string id** — Leaflet and similar event titles map packet id (e.g. 99300) separately from StrSheet string id (99124618)
+- **Copy from nearby player** — uses packet tracking + library entity names instead of missing `mod.game.players`
+- **Learned titles persist** — `learned-apply.json` and `titles.json` updated with name, rarity, color, and category
+- **Placeholder names** — entries like `Title #99306` re-queued for lookup on reload when game client is available
+
+---
+
+## 3.12
+
+- Nearby copy, GUI nearby bar, learned apply id mapping, TitleData refresh, peer sync (prior session work)
