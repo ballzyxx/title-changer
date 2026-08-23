@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.5 (2026-08-23)
+
+### Changed
+- **Asura event plates** — Leaflet, Easter Bunny, and the other 99300–99314 customs stay in Rare but display **red**, same as the other animated titles
+
+---
 ## 2.7.4 (2026-08-23)
 
 ### Fixed

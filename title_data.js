@@ -311,10 +311,7 @@ function displayRarity(t, titles) {
 }
 
 function displayColor(t, titles) {
-    if (displayRarity(t, titles) === 'Rare') {
-        if (isGreenEventApplyId(applyIdOfTitle(t))) return 'green';
-        return 'red';
-    }
+    if (displayRarity(t, titles) === 'Rare') return 'red';
     if (isGoldTitle(t)) return t.color === 'orange' ? 'gold' : (t.color || 'gold');
     return t.color || 'white';
 }
@@ -662,7 +659,7 @@ function bindKnownEventTitles(titles) {
             stringIds: known.stringIds,
             name: known.name,
             rarity: 'Rare',
-            color: 'green',
+            color: 'red',
             category: 'event',
             discovered: true,
             source: 'discovered',
@@ -1498,11 +1495,10 @@ function reclassifyTitleRarity(t, titles) {
             changed = true;
         }
     } else if (t.kind === 'title' && isAnimatedTitle(t, titles)) {
-        const color = isGreenEventApplyId(aid) ? 'green' : 'red';
-        if (t.rarity !== 'Rare' || t.color !== color || t.hex !== hexForColor(color)) {
+        if (t.rarity !== 'Rare' || t.color !== 'red' || t.hex !== hexForColor('red')) {
             t.rarity = 'Rare';
-            t.color = color;
-            t.hex = hexForColor(color);
+            t.color = 'red';
+            t.hex = hexForColor('red');
             changed = true;
         }
     } else if (t.kind === 'title' && (isGoldTitle(t) || suf === 101 || suf === 201) && !event) {
