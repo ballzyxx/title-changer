@@ -180,17 +180,16 @@ function rememberBlankApplyId(applyId) {
 }
 
 loadBlankApplyIds();
-const TITLE_FX_ATTR = /effect|fx|anim|style|particle|aura|shader|resource|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate/i;
+const TITLE_FX_ATTR = /effect|fx|anim|particle|aura|shader|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate|glow/i;
 const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
 const ANIMATED_NAME_PARTIAL_RE = /^(skyring|fraywind|stronghold|shore hold) grand champion$|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
-const GREEN_EVENT_NAME_RE = /^(leaflet|easter bunny|wonder of winter|mad hazard|summer time|outshining the queen|queen slayer|bloody retribution|revenge of the azart|lord of the oceans|master of the seas|conqueror of the abyss|whisper of the abyss)$/i;
 const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
 const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
 
 function looksAnimatedName(name) {
     const n = String(name || '').trim();
     if (!n) return false;
-    return ANIMATED_NAME_RE.test(n) || ANIMATED_NAME_PARTIAL_RE.test(n) || GREEN_EVENT_NAME_RE.test(n);
+    return ANIMATED_NAME_RE.test(n) || ANIMATED_NAME_PARTIAL_RE.test(n);
 }
 
 function applyIdOfTitle(t) {
@@ -216,12 +215,16 @@ function looksLikeJunkFxName(name) {
 
 function collectAnimatedApplyIds(titles, extraIds) {
     const ids = new Set(ANIMATED_APPLY_SEED);
-    for (let id = GREEN_EVENT_APPLY_MIN; id <= GREEN_EVENT_APPLY_MAX; id++) ids.add(id);
-    for (const key of Object.keys(KNOWN_EVENT_APPLY_LINKS)) ids.add(Number(key));
+    const asura = asuraCustomsEnabled();
+    if (asura) {
+        for (let id = GREEN_EVENT_APPLY_MIN; id <= GREEN_EVENT_APPLY_MAX; id++) ids.add(id);
+        for (const key of Object.keys(KNOWN_EVENT_APPLY_LINKS)) ids.add(Number(key));
+    }
     for (const id of extraIds || []) {
         const n = Number(id);
         if (!Number.isFinite(n) || n <= 0) continue;
         if (ANIMATED_APPLY_SKIP.has(n) || UNIQUE_COLOR_APPLY_IDS.has(n) || BLANK_APPLY_IDS.has(n)) continue;
+        if (!asura && isAsuraOnlyApplyId(n)) continue;
         ids.add(n);
     }
     for (const t of titles || []) {
@@ -229,16 +232,20 @@ function collectAnimatedApplyIds(titles, extraIds) {
         const aid = Number(t.applyId);
         if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) continue;
         if (UNIQUE_COLOR_APPLY_IDS.has(aid)) continue;
+        if (!asura && isAsuraOnlyApplyId(aid)) continue;
         if (looksAnimatedName(t.name) && !looksLikeJunkFxName(t.name)) ids.add(aid);
         const suf = Number(t.id) % 1000;
-        // Real FX plates on Asura are red 411 (Crownbreaker, Unleashed, …).
-        // Suffix 101/201 is unique gold/yellow color only — Bloody God does nothing.
-        if (suf === 411 && !looksLikeJunkFxName(t.name)) ids.add(aid);
-        if (suf === 5 && isEventApplyId(aid) && /\bchampion\b/i.test(String(t.name || '')) && !looksLikeJunkFxName(t.name)) {
+        if (asura && suf === 411 && !looksLikeJunkFxName(t.name)) ids.add(aid);
+        if (asura && suf === 5 && isEventApplyId(aid) && /\bchampion\b/i.test(String(t.name || '')) && !looksLikeJunkFxName(t.name)) {
             ids.add(aid);
         }
     }
     for (const id of UNIQUE_COLOR_APPLY_IDS) ids.delete(id);
+    if (!asura) {
+        for (const id of [...ids]) {
+            if (isAsuraOnlyApplyId(id)) ids.delete(id);
+        }
+    }
     ids.delete(999);
     return ids;
 }
@@ -346,36 +353,96 @@ function isAnimatedApplyId(applyId, titles) {
 
 async function discoverAnimatedApplyIds(mod) {
     const extra = [];
+    const server = getConnectedServer(mod);
+    if (server && server.id != null) setActiveServer(server);
+    const asura = asuraCustomsEnabled();
     const rows = await queryAll(mod, '/TitleData/Title/', true, true);
-    for (const entry of rows) {
-        const attrs = entry.attributes || {};
-        const id = Number(attrs.id);
-        if (!Number.isFinite(id) || id <= 0 || ANIMATED_APPLY_SKIP.has(id) || UNIQUE_COLOR_APPLY_IDS.has(id)) continue;
-        let hit = false;
+    const keyCounts = {};
+    const byId = new Map();
+
+    function emptyFxVal(val) {
+        return val === undefined || val === null || val === '' || val === 0 || val === '0'
+            || val === false || val === 'false';
+    }
+
+    function walkFx(entry, onHit) {
+        const attrs = entry?.attributes || {};
         for (const [key, val] of Object.entries(attrs)) {
-            if (key === 'id' || !TITLE_FX_ATTR.test(key)) continue;
-            if (val === undefined || val === null || val === '' || val === 0 || val === '0' || val === false || val === 'false') continue;
-            hit = true;
-            break;
+            if (key === 'id') continue;
+            if (emptyFxVal(val)) continue;
+            if (TITLE_FX_ATTR.test(key)) onHit(key, val, 'attr');
         }
-        if (!hit && entry.children) {
-            for (const child of entry.children) {
-                if (TITLE_FX_ATTR.test(child.name || '')) {
-                    hit = true;
-                    break;
-                }
-                for (const [key, val] of Object.entries(child.attributes || {})) {
-                    if (!TITLE_FX_ATTR.test(key)) continue;
-                    if (val && val !== '0' && val !== 0 && val !== 'false') {
-                        hit = true;
-                        break;
-                    }
-                }
-                if (hit) break;
+        for (const child of entry?.children || []) {
+            if (TITLE_FX_ATTR.test(child.name || '')) onHit(child.name, child.attributes || true, 'child');
+            for (const [key, val] of Object.entries(child.attributes || {})) {
+                if (emptyFxVal(val)) continue;
+                if (TITLE_FX_ATTR.test(key)) onHit(key, val, 'child-attr');
             }
         }
-        if (hit) extra.push(id);
     }
+
+    for (const entry of rows) {
+        const id = Number(entry.attributes?.id);
+        if (Number.isFinite(id) && id > 0) byId.set(id, entry);
+        for (const key of Object.keys(entry.attributes || {})) {
+            keyCounts[key] = (keyCounts[key] || 0) + 1;
+        }
+    }
+
+    const knownFx = [...ANIMATED_APPLY_SEED];
+    const signatureKeys = new Set();
+    const knownAttrs = {};
+    for (const id of knownFx) {
+        const row = byId.get(id);
+        if (!row) continue;
+        knownAttrs[id] = row.attributes || {};
+        walkFx(row, (key) => {
+            const freq = keyCounts[key] || 0;
+            if (freq <= Math.max(8, Math.floor(rows.length * 0.08))) signatureKeys.add(key);
+        });
+        for (const [key, val] of Object.entries(row.attributes || {})) {
+            if (key === 'id' || emptyFxVal(val)) continue;
+            const freq = keyCounts[key] || 0;
+            if (freq > 0 && freq <= Math.max(8, Math.floor(rows.length * 0.08))) signatureKeys.add(key);
+        }
+    }
+
+    const details = [];
+    for (const entry of rows) {
+        const id = Number(entry.attributes?.id);
+        if (!Number.isFinite(id) || id <= 0) continue;
+        if (ANIMATED_APPLY_SKIP.has(id) || UNIQUE_COLOR_APPLY_IDS.has(id) || BLANK_APPLY_IDS.has(id)) continue;
+        if (!asura && isAsuraOnlyApplyId(id)) continue;
+
+        const why = [];
+        walkFx(entry, (key, val, kind) => why.push(`${kind}:${key}`));
+        if (!why.length && signatureKeys.size) {
+            for (const key of signatureKeys) {
+                const val = entry.attributes?.[key];
+                if (!emptyFxVal(val)) why.push(`sig:${key}`);
+            }
+        }
+        if (!why.length) continue;
+        extra.push(id);
+        if (details.length < 120) {
+            details.push({ id, why: [...new Set(why)].slice(0, 8) });
+        }
+    }
+
+    try {
+        fs.writeFileSync(path.join(__dirname, 'title-fx-scan.json'), JSON.stringify({
+            server,
+            scanned: rows.length,
+            fxCount: extra.length,
+            fxIds: extra,
+            signatureKeys: [...signatureKeys],
+            knownAttrs,
+            attributeKeys: keyCounts,
+            details,
+            savedAt: Date.now(),
+        }, null, 2));
+    } catch (_) {}
+
     return extra;
 }
 
@@ -452,6 +519,58 @@ function loadTitlesServerMeta() {
     } catch (_) {
         return null;
     }
+}
+
+let activeServerCache = null;
+
+function setActiveServer(server) {
+    if (server && typeof server === 'object') {
+        activeServerCache = {
+            id: server.id != null ? server.id : server.serverId,
+            name: server.name || server.serverName || 'unknown',
+            key: server.key || server.serverKey || null,
+        };
+        if (activeServerCache.id != null && !activeServerCache.key) {
+            activeServerCache.key = `${activeServerCache.id}-${activeServerCache.name}`;
+        }
+        saveTitlesServerMeta({
+            key: activeServerCache.key,
+            id: activeServerCache.id,
+            name: activeServerCache.name,
+        });
+    }
+    invalidateAnimatedCache();
+}
+
+function getActiveServer() {
+    if (activeServerCache) return activeServerCache;
+    const saved = loadTitlesServerMeta();
+    if (!saved) return null;
+    return {
+        id: saved.serverId,
+        name: saved.serverName,
+        key: saved.serverKey,
+    };
+}
+
+function isAsuraServer(server) {
+    const s = server || getActiveServer();
+    if (!s) return false;
+    const id = Number(s.id);
+    if (id === 500) return true;
+    const name = String(s.name || s.key || '');
+    return /asura/i.test(name);
+}
+
+function asuraCustomsEnabled() {
+    return isAsuraServer();
+}
+
+function isAsuraOnlyApplyId(applyId) {
+    const aid = Number(applyId);
+    if (!Number.isFinite(aid)) return false;
+    if (isEventApplyId(aid)) return true;
+    return !!KNOWN_EVENT_APPLY_LINKS[aid];
 }
 
 function isWrongEventGuessId(stringId, applyId) {
@@ -650,6 +769,7 @@ function bindApplyIdInCache(titles, applyId, stringIds, nameHint) {
 }
 
 function bindKnownEventTitles(titles) {
+    if (!asuraCustomsEnabled()) return false;
     if (!Array.isArray(titles)) return false;
     let changed = false;
     for (const [key, known] of Object.entries(KNOWN_EVENT_APPLY_LINKS)) {
@@ -726,6 +846,7 @@ function applyLearnedApplyToTitles(titles, learned) {
     if (!learned || typeof learned !== 'object') return titles;
     for (const entry of Object.values(learned)) {
         const known = KNOWN_EVENT_APPLY_LINKS[entry.applyId];
+        if (!asuraCustomsEnabled() && isAsuraOnlyApplyId(entry.applyId)) continue;
         if (isEmptyTitleName(entry.name) && !known) continue;
         const sids = [...(entry.stringIds || []), ...(known?.stringIds || [])];
         const inDump = (titles || []).some((t) => t.applyId === entry.applyId || sids.includes(t.id));
@@ -1335,6 +1456,7 @@ async function learnApplyIdFromDataCenter(mod, titles, applyId) {
 
 async function fetchTitlesFromDataCenter(mod) {
     const server = getConnectedServer(mod);
+    setActiveServer(server);
     const strings = await queryAll(mod, '/StrSheet_Achievement/String/', true, false);
 
     let raw = [];
@@ -1416,7 +1538,7 @@ async function fetchTitlesFromDataCenter(mod) {
         if (!Number.isFinite(aid) || aid <= 0) continue;
         bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
     }
-    bindKnownEventTitles(enriched);
+    if (asuraCustomsEnabled()) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
     let extraAnimated = [];
@@ -1591,6 +1713,11 @@ module.exports = {
     isPlaceholderTitleName,
     isEmptyTitleName,
     getConnectedServer,
+    setActiveServer,
+    getActiveServer,
+    isAsuraServer,
+    asuraCustomsEnabled,
+    isAsuraOnlyApplyId,
     loadTitlesServerMeta,
     needsMetaRefresh,
     loadLearnedApply,

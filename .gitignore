@@ -4,6 +4,7 @@ learned-apply.json
 titles-server.json
 blank-apply-ids.json
 title-data-ids.json
+title-fx-scan.json
 .factory-reset
 scripts/*
 !scripts/generate-manifest.js

@@ -653,6 +653,10 @@ function isWearableTitle(t) {
     if (t.kind && t.kind !== 'title') return false;
     if (looksLikeDescription(t.name)) return false;
     if (titleData.isHiddenNonWearableTitle(t, allTitles)) return false;
+    if (typeof titleData.isAsuraOnlyApplyId === 'function' && titleData.isAsuraOnlyApplyId(t.applyId)
+        && typeof titleData.asuraCustomsEnabled === 'function' && !titleData.asuraCustomsEnabled()) {
+        return false;
+    }
     const event = isEventApplyId(t.applyId) || isEventApplyId(Math.floor(Number(t.id) / 1000));
     if (event && !isAnimatedTitle(t)) return false;
     return true;

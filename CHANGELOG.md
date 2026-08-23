@@ -1,5 +1,12 @@
 # Title Changer — Changelog
 
+## 2.7.8 (2026-08-23)
+
+### Fixed
+- **Agaia vs Asura** — Leaflet, Unleashed, battleground Champion plates, and other Asura-only titles no longer appear on Agaia
+- **Agaia FX scan** — Rare on Agaia is Ace / Colosseum plus TitleData plates that actually have effect attributes
+
+---
 ## 2.7.7 (2026-08-23)
 
 ### Fixed

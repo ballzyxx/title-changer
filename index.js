@@ -751,6 +751,13 @@ module.exports = function TitleChanger(mod) {
 
     mod.hook('S_LOGIN', '*', (event) => {
         refreshGameId();
+        try {
+            titleData.setActiveServer(titleData.getConnectedServer(mod));
+            titleData.invalidateAnimatedCache();
+            titleData.markAnimatedTitles(titlesCache);
+            broadcastTitles();
+            scheduleBroadcastUiState();
+        } catch (_) {}
         if (desiredTitle !== null && event.title !== undefined) {
             event.title = desiredTitle;
             return true;
@@ -963,6 +970,7 @@ module.exports = function TitleChanger(mod) {
             recent: cfg.recent.slice(),
             sortBy: cfg.sortBy,
             characterName: currentCharacterName,
+            serverKey: (titleData.getActiveServer() || titleData.getConnectedServer(mod) || {}).key || null,
             syncStatus: currentSyncStatus,
             online: cfg.online !== false,
             nearbyPlayers: getNearbyPlayersList(),
@@ -1402,7 +1410,11 @@ module.exports = function TitleChanger(mod) {
             }
             return titleData.discoverAnimatedApplyIds(mod);
         }).then((extra) => {
-            const { changed } = titleData.markAnimatedTitles(titlesCache, extra || []);
+            const { changed, ids } = titleData.markAnimatedTitles(titlesCache, extra || []);
+            const server = titleData.getActiveServer() || titleData.getConnectedServer(mod);
+            const where = server?.name && server.name !== 'unknown' ? server.name : 'this server';
+            const fxCount = extra && extra.length ? extra.length : 0;
+            log(`FX scan: ${fxCount} TitleData plate(s) with effects on ${where}`);
             if (changed) {
                 try { titleData.saveTitlesToFile(titlesCache); } catch (_) {}
                 broadcastTitles();
