@@ -1,8 +1,8 @@
 {
     "files": {
-        "CHANGELOG.md": "a557546eb9c38a18ff7e097b15dcec07b236edd113065f44922d1d84bac5357c",
+        "CHANGELOG.md": "07c16b8ec92e84561dd74c59c2edb7f54230f6727b726e18fb1537a39c708238",
         "index.js": "630de0e1b6d468d884c4bee5eb301ef76cd8b4711e01e57c7e0e5c2bbc90fc66",
-        "module.json": "3c0b1afb29b8943925fc55607e8caab4ac00e4d873b4935fe21b727e52ea4678",
+        "module.json": "487ec52cdccf7d7def1f27f9d5be00c2831f4775fe56a206f9ab190ae04f3dbd",
         "module_settings_migrator.js": "e677a6c8d8b3845f72dddfeec691549320707c0b675e4d8b795feb7bb4f812f0",
         "relay_registry.js": "1b13a2a2395da25c01b175be3c8f41f8b3459bacfd06f32e9ab5aefbba836e05",
         "title_data.js": "debb1307e84676bd8f5e5176d6103f382d899093ea7eb363d21c84d646ccedbd",
