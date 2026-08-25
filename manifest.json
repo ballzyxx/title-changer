@@ -1,11 +1,11 @@
 {
     "files": {
-        "CHANGELOG.md": "3a36c832c6471f14400101ff5557cab1f86e0620f172f34da64f05718557720f",
+        "CHANGELOG.md": "59a2daa9cc2bf0d0d4790427a2071cebdfbeb9c980d976ff8ee2e9c8a88213b3",
         "index.js": "b88abe91dd22e2188351d84b96951850475296a4c88687f886217458a0332b3e",
-        "module.json": "0f330ca1e802bbaeedd8f373437351fa314ccbd8b6ed3f406d50c07a3c4f2216",
+        "module.json": "da161045bb7164c1f733359b4b73104766a30bff2f4a68c39dd1796ce9baa22f",
         "module_settings_migrator.js": "e677a6c8d8b3845f72dddfeec691549320707c0b675e4d8b795feb7bb4f812f0",
         "relay_registry.js": "1b13a2a2395da25c01b175be3c8f41f8b3459bacfd06f32e9ab5aefbba836e05",
-        "title_data.js": "884866f5731122eae9b91f1251324f259937d8c8d0b50e3de2275ec59131a302",
+        "title_data.js": "c2f1f7cfa120efcce723b4f919e33447845cea3600e479e8f18023980cb622d5",
         "title_sync.js": "49c14fe7a0f793e5a4301b0937f2c8d7e08874292cf63ecd1cbf34838426a9f6",
         "titles.json": {
             "overwrite": false,

@@ -523,14 +523,23 @@ function getConnectedServer(mod) {
 
 const TITLES_SERVER_PATH = path.join(__dirname, 'titles-server.json');
 
+/** True/false after a live DataCenter refresh. Null until known. */
+let asuraClientDumpCache = null;
+
 function saveTitlesServerMeta(server) {
     try {
-        fs.writeFileSync(TITLES_SERVER_PATH, JSON.stringify({
+        const prev = loadTitlesServerMeta() || {};
+        const dumpFlag = asuraClientDumpCache != null
+            ? asuraClientDumpCache
+            : (typeof prev.asuraClientDump === 'boolean' ? prev.asuraClientDump : undefined);
+        const payload = {
             serverKey: server.key,
             serverId: server.id,
             serverName: server.name,
             refreshedAt: Date.now(),
-        }, null, 2));
+        };
+        if (typeof dumpFlag === 'boolean') payload.asuraClientDump = dumpFlag;
+        fs.writeFileSync(TITLES_SERVER_PATH, JSON.stringify(payload, null, 2));
     } catch (_) {}
 }
 
@@ -594,8 +603,48 @@ function isLocalTestServer(server) {
     return /local(\s+test)?(\s+shard)?|local\s*100|100\.02/i.test(name);
 }
 
-function asuraCustomsEnabled() {
-    return isAsuraServer() || isLocalTestServer();
+const ASURA_CLIENT_STRING_IDS = (() => {
+    const ids = new Set();
+    for (const known of Object.values(KNOWN_EVENT_APPLY_LINKS)) {
+        for (const sid of known.stringIds || []) ids.add(Number(sid));
+    }
+    return ids;
+})();
+
+function dumpHasAsuraClientStrings(titles) {
+    for (const t of titles || []) {
+        if (ASURA_CLIENT_STRING_IDS.has(Number(t.id))) return true;
+    }
+    return false;
+}
+
+function rememberAsuraClientDump(value) {
+    const next = !!value;
+    if (asuraClientDumpCache !== next) invalidateAnimatedCache();
+    asuraClientDumpCache = next;
+}
+
+function persistedAsuraClientDump() {
+    if (asuraClientDumpCache != null) return asuraClientDumpCache;
+    const meta = loadTitlesServerMeta();
+    if (meta && typeof meta.asuraClientDump === 'boolean') {
+        asuraClientDumpCache = meta.asuraClientDump;
+        return asuraClientDumpCache;
+    }
+    return false;
+}
+
+/**
+ * Asura custom plates (99300–99324) are listed when:
+ * - the connected shard is Asura or this PC's local 100.02, or
+ * - a live DataCenter refresh found Asura-only strings (Asura client).
+ * Do not infer from titles.json alone — GitHub ships an Asura dump.
+ */
+function asuraCustomsEnabled(titles) {
+    if (isAsuraServer() || isLocalTestServer()) return true;
+    if (persistedAsuraClientDump()) return true;
+    if (Array.isArray(titles) && titles.length && dumpHasAsuraClientStrings(titles)) return true;
+    return false;
 }
 
 /** Asura custom cosmetics only. Agaia 99101–99116 battleground titles stay. */
@@ -1623,6 +1672,7 @@ async function fetchTitlesFromDataCenter(mod) {
 
     raw = raw.filter((t) => Number.isFinite(t.id) && t.name && !isEmptyTitleName(t.name));
     raw.sort((a, b) => a.id - b.id);
+    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw));
 
     let achievements = await queryAll(mod, '/AchievementData/Achievement/', true, true);
     if (!achievements.length) {
@@ -1654,7 +1704,7 @@ async function fetchTitlesFromDataCenter(mod) {
         if (!Number.isFinite(aid) || aid <= 0) continue;
         bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
     }
-    if (asuraCustomsEnabled()) bindKnownEventTitles(enriched);
+    if (asuraCustomsEnabled(raw)) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
     let extraAnimated = [];
@@ -1834,6 +1884,7 @@ module.exports = {
     isAsuraServer,
     isLocalTestServer,
     asuraCustomsEnabled,
+    dumpHasAsuraClientStrings,
     isAsuraOnlyApplyId,
     loadTitlesServerMeta,
     needsMetaRefresh,

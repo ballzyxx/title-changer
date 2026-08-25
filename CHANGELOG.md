@@ -1,5 +1,10 @@
 # Title Changer — Changelog
 
+## 2.7.11 (2026-08-25)
+
+### Fixed
+- **Asura client on any shard** — Refresh now unlocks Leaflet / `99300–99324` when the running client DataCenter has those strings. The GUI no longer hides them just because the shard id is 2800 or the SLS name looks like Agaia. Toolbox auto-update still cannot jump from an older tagged URL (`@v2.7.9`, …); replace the `title-changer` folder once.
+
 ## 2.7.10 (2026-08-25)
 
 ### Changed
