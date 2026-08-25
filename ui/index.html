@@ -486,7 +486,6 @@
         </div>
         <select id="sortBy" class="sort-select" title="Sort order">
             <option value="rarity">Sort: Rare first</option>
-            <option value="rarity-desc">Sort: Common first</option>
             <option value="name-asc">Sort: Name A→Z</option>
             <option value="name-desc">Sort: Name Z→A</option>
             <option value="apply">Sort: Apply ID</option>
@@ -505,7 +504,6 @@
     <div class="presets" id="presetsBar">
         <span class="presets-label">Rarity</span>
         <button type="button" class="preset-btn active" data-rarity="">All</button>
-        <button type="button" class="preset-btn common" data-rarity="Common">Common</button>
         <button type="button" class="preset-btn rare" data-rarity="Rare">Rare</button>
     </div>
 
@@ -659,6 +657,7 @@ function isWearableTitle(t) {
     }
     const event = isEventApplyId(t.applyId) || isEventApplyId(Math.floor(Number(t.id) / 1000));
     if (event && !isAnimatedTitle(t)) return false;
+    if (displayRarity(t) === 'Common') return false;
     return true;
 }
 
@@ -862,7 +861,7 @@ function sortDirOf(mode) {
 }
 
 function normalizeSortMode(mode) {
-    if (!mode || mode === 'id') return 'rarity';
+    if (!mode || mode === 'id' || mode === 'rarity-desc') return 'rarity';
     if (mode === 'name') return 'name-asc';
     return mode;
 }
@@ -1265,7 +1264,7 @@ btnRefresh.addEventListener('click', () => {
     refreshBusy = true;
     btnRefresh.disabled = true;
     metaEl.className = 'meta';
-    metaEl.textContent = 'Refreshing from game DataCenter… (client must be running)';
+    metaEl.textContent = 'Finding your TERA client DataCenter…';
     ipcRenderer.send('tc-refresh');
 });
 

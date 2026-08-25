@@ -521,6 +521,162 @@ function getConnectedServer(mod) {
     };
 }
 
+const CLIENT_HINTS = [
+    { name: 'Asura', re: /tera asura|[\\/]asura([\\/]|$)/i },
+    { name: 'Agaia', re: /agaia|agais/i },
+    { name: 'Classic', re: /europe classic|[\\/]classic([\\/]|$)/i },
+];
+
+let lastDetectedClient = null;
+
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function realPathSafe(p) {
+    if (!p) return p;
+    try { return fs.realpathSync.native(p); } catch (_) {
+        try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); }
+    }
+}
+
+function nameClientFromPath(p) {
+    const s = String(p || '');
+    for (const hint of CLIENT_HINTS) {
+        if (hint.re.test(s)) return hint.name;
+    }
+    return 'Unknown';
+}
+
+function listDataCenterFiles(clientRoot) {
+    if (!clientRoot) return [];
+    const dirs = [
+        path.join(clientRoot, 'S1Game', 'S1Data'),
+        path.join(clientRoot, 'Game', 'S1Game', 'S1Data'),
+        path.join(clientRoot, 'TERA', 'S1Game', 'S1Data'),
+    ];
+    const files = [];
+    for (const dir of dirs) {
+        try {
+            if (!fs.existsSync(dir)) continue;
+            for (const name of fs.readdirSync(dir)) {
+                if (/^DataCenter_Final_/i.test(name) && /\.dat$/i.test(name)) {
+                    files.push(path.join(dir, name));
+                }
+            }
+        } catch (_) {}
+    }
+    return files;
+}
+
+function pickDataCenterFile(files, language) {
+    if (!files.length) return null;
+    const lang = String(language || 'EUR').toUpperCase();
+    const aliases = {
+        EUR: ['EUR', 'EU', 'ENG', 'EN'],
+        USA: ['USA', 'NA', 'EN'],
+        RUS: ['RUS', 'RU'],
+        FRA: ['FRA', 'FR'],
+        GER: ['GER', 'DE'],
+    };
+    const tags = aliases[lang] || [lang];
+    for (const tag of tags) {
+        const hit = files.find((f) => new RegExp(`DataCenter_Final_${tag}\\.dat$`, 'i').test(f));
+        if (hit) return hit;
+    }
+    return files.find((f) => /DataCenter_Final_EUR\.dat$/i.test(f)) || files[0];
+}
+
+function getClientLanguage(mod) {
+    try {
+        const lang = mod?.language || mod?.clientInterface?.info?.language;
+        if (!lang) return 'EUR';
+        const s = String(lang).toUpperCase();
+        if (s === 'EU' || s === 'EN' || s === 'ENG') return 'EUR';
+        return s;
+    } catch (_) {
+        return 'EUR';
+    }
+}
+
+function detectGameClient(mod) {
+    let binaries = null;
+    try {
+        binaries = mod?.clientFolder || mod?.clientInterface?.info?.path || null;
+    } catch (_) {}
+    let root = binaries ? path.resolve(binaries, '..') : null;
+    if (root) root = realPathSafe(root);
+
+    if (!root || !fs.existsSync(root)) {
+        const saved = loadTitlesServerMeta();
+        if (saved?.clientRoot && fs.existsSync(saved.clientRoot)) root = saved.clientRoot;
+    }
+
+    const language = getClientLanguage(mod);
+    const files = listDataCenterFiles(root);
+    const dataCenterFile = pickDataCenterFile(files, language);
+    const detected = {
+        name: nameClientFromPath(root || binaries || ''),
+        root: root || null,
+        binaries: binaries || null,
+        language,
+        dataCenterFile: dataCenterFile || null,
+        dataCenterName: dataCenterFile ? path.basename(dataCenterFile) : null,
+    };
+    lastDetectedClient = detected;
+    return detected;
+}
+
+function describeGameClient(client) {
+    const c = client || lastDetectedClient;
+    if (!c) return 'the connected game client';
+    const name = c.name && c.name !== 'Unknown' ? `${c.name} client` : 'this game client';
+    return c.dataCenterName ? `${name} (${c.dataCenterName})` : name;
+}
+
+async function waitForClientDataCenter(mod, timeoutMs = 15000) {
+    if (typeof mod?.queryData !== 'function') return false;
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        const { rows, error } = await queryDataTry(mod, '/StrSheet_Achievement/String@id=?/', [1001], false, false);
+        if (rows.length) return true;
+        if (error && !/closed|not connected|not ready/i.test(String(error)) && Date.now() - start > 1500) {
+            return true;
+        }
+        await sleep(400);
+    }
+    const probe = await queryDataTry(mod, '/StrSheet_Achievement/String/', [], true, false);
+    return probe.rows.length > 0;
+}
+
+async function collectTitleStrings(mod) {
+    const raw = [];
+    const knownIds = new Set();
+    function addEntries(entries) {
+        for (const entry of entries || []) {
+            const attrs = entry.attributes || {};
+            const id = Number(attrs.id);
+            if (!Number.isFinite(id) || knownIds.has(id)) continue;
+            const name = attrs.string || attrs.name || attrs.title || '';
+            if (!name) continue;
+            knownIds.add(id);
+            raw.push({ id, name });
+        }
+    }
+
+    const jobs = [
+        () => queryAll(mod, '/StrSheet_Achievement/String/', true, false),
+        async () => (await queryDataTry(mod, '/StrSheet_Achievement/String@id>=?/', [1], true, false)).rows,
+        () => queryAll(mod, '/StrSheet_Title/String/', true, false),
+        async () => (await queryDataTry(mod, '/StrSheet_Title/String@id>=?/', [1], true, false)).rows,
+        () => queryAll(mod, '/StrSheet_Achievement/', true, true),
+    ];
+    for (const job of jobs) {
+        try { addEntries(await job()); } catch (_) {}
+    }
+    return raw;
+}
+
 const TITLES_SERVER_PATH = path.join(__dirname, 'titles-server.json');
 
 /** True/false after a live DataCenter refresh. Null until known. */
@@ -532,6 +688,7 @@ function saveTitlesServerMeta(server) {
         const dumpFlag = asuraClientDumpCache != null
             ? asuraClientDumpCache
             : (typeof prev.asuraClientDump === 'boolean' ? prev.asuraClientDump : undefined);
+        const client = lastDetectedClient;
         const payload = {
             serverKey: server.key,
             serverId: server.id,
@@ -539,6 +696,12 @@ function saveTitlesServerMeta(server) {
             refreshedAt: Date.now(),
         };
         if (typeof dumpFlag === 'boolean') payload.asuraClientDump = dumpFlag;
+        if (client) {
+            payload.clientName = client.name;
+            payload.clientRoot = client.root;
+            payload.clientLanguage = client.language;
+            payload.dataCenterFile = client.dataCenterFile;
+        }
         fs.writeFileSync(TITLES_SERVER_PATH, JSON.stringify(payload, null, 2));
     } catch (_) {}
 }
@@ -642,6 +805,13 @@ function persistedAsuraClientDump() {
  */
 function asuraCustomsEnabled(titles) {
     if (isAsuraServer() || isLocalTestServer()) return true;
+    if (lastDetectedClient?.name === 'Asura') return true;
+    if (lastDetectedClient?.name === 'Agaia' || lastDetectedClient?.name === 'Classic') {
+        if (Array.isArray(titles) && titles.length) return dumpHasAsuraClientStrings(titles);
+        return asuraClientDumpCache === true;
+    }
+    const meta = loadTitlesServerMeta();
+    if (meta && /asura/i.test(String(meta.clientName || ''))) return true;
     if (persistedAsuraClientDump()) return true;
     if (Array.isArray(titles) && titles.length && dumpHasAsuraClientStrings(titles)) return true;
     return false;
@@ -1613,38 +1783,16 @@ async function learnApplyIdFromDataCenter(mod, titles, applyId) {
 }
 
 async function fetchTitlesFromDataCenter(mod) {
+    const client = detectGameClient(mod);
     const server = getConnectedServer(mod);
     setActiveServer(server);
-    const strings = await queryAll(mod, '/StrSheet_Achievement/String/', true, false);
 
-    let raw = [];
-    const knownIds = new Set();
-    if (strings.length) {
-        for (const entry of strings) {
-            const attrs = entry.attributes || {};
-            const id = Number(attrs.id);
-            if (!Number.isFinite(id)) continue;
-            knownIds.add(id);
-            raw.push({
-                id,
-                name: attrs.string || attrs.name || 'Unknown',
-            });
-        }
+    const ready = await waitForClientDataCenter(mod);
+    if (!ready && typeof mod?.queryData !== 'function') {
+        throw new Error(`Start the ${client.name !== 'Unknown' ? client.name : 'TERA'} client with Toolbox, then refresh.`);
     }
 
-    for (const queryPath of ['/StrSheet_Title/String/']) {
-        const extra = await queryAll(mod, queryPath, true, false);
-        for (const entry of extra) {
-            const attrs = entry.attributes || {};
-            const id = Number(attrs.id);
-            if (!Number.isFinite(id) || knownIds.has(id)) continue;
-            knownIds.add(id);
-            raw.push({
-                id,
-                name: attrs.string || attrs.name || 'Unknown',
-            });
-        }
-    }
+    let raw = await collectTitleStrings(mod);
 
     if (!raw.length) {
         const fallbackPaths = [
@@ -1667,12 +1815,13 @@ async function fetchTitlesFromDataCenter(mod) {
     }
 
     if (!raw.length) {
-        throw new Error('No title strings found in DataCenter (is the game client running?)');
+        const where = describeGameClient(client);
+        throw new Error(`No title strings in ${where}. Open TERA with Toolbox attached and try again.`);
     }
 
     raw = raw.filter((t) => Number.isFinite(t.id) && t.name && !isEmptyTitleName(t.name));
     raw.sort((a, b) => a.id - b.id);
-    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw));
+    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw) || client.name === 'Asura');
 
     let achievements = await queryAll(mod, '/AchievementData/Achievement/', true, true);
     if (!achievements.length) {
@@ -1715,6 +1864,7 @@ async function fetchTitlesFromDataCenter(mod) {
     try { saveTitlesToFile(enriched); } catch (_) {}
     try { saveTitlesServerMeta(server); } catch (_) {}
     enriched.server = server;
+    enriched.client = client;
     return enriched;
 }
 
@@ -1879,6 +2029,8 @@ module.exports = {
     isPlaceholderTitleName,
     isEmptyTitleName,
     getConnectedServer,
+    detectGameClient,
+    describeGameClient,
     setActiveServer,
     getActiveServer,
     isAsuraServer,

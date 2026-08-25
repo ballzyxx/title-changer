@@ -1038,13 +1038,14 @@ module.exports = function TitleChanger(mod) {
             }
             try { titleData.saveTitlesToFile(updated); } catch (_) {}
             broadcastTitles();
-            const server = updated.server || titleData.getConnectedServer(mod);
-            const where = server?.name && server.name !== 'unknown'
-                ? server.name
-                : 'the connected game client';
+            const client = updated.client || (typeof titleData.detectGameClient === 'function' ? titleData.detectGameClient(mod) : null);
+            const where = typeof titleData.describeGameClient === 'function'
+                ? titleData.describeGameClient(client)
+                : (updated.server?.name && updated.server.name !== 'unknown' ? updated.server.name : 'the connected game client');
             const msg = `Loaded ${updated.length.toLocaleString()} titles from ${where}.`;
-            if (source !== 'ui') log(msg);
-            return { ok: true, count: updated.length, message: msg, server };
+            if (source !== 'ui' && source !== 'auto') log(msg);
+            if (source === 'auto') log(msg);
+            return { ok: true, count: updated.length, message: msg, server: updated.server, client };
         } catch (err) {
             const msg = `Refresh failed: ${err.message}`;
             if (source !== 'ui') log(msg);
@@ -1385,6 +1386,35 @@ module.exports = function TitleChanger(mod) {
         }
     }
 
+    let autoRefreshKey = null;
+    async function maybeAutoRefreshFromClient() {
+        if (refreshInFlight) return;
+        const client = typeof titleData.detectGameClient === 'function' ? titleData.detectGameClient(mod) : null;
+        const key = client?.root || client?.name || 'default';
+        if (autoRefreshKey === key) return;
+        const result = await refreshTitlesFromServer('auto');
+        if (result.ok) {
+            autoRefreshKey = key;
+            broadcastUiState();
+        } else {
+            log(result.message || 'Auto title dump skipped.');
+        }
+    }
+
+    function scheduleAutoRefresh() {
+        try {
+            mod.setTimeout(() => { maybeAutoRefreshFromClient(); }, 1800);
+        } catch (_) {
+            maybeAutoRefreshFromClient().catch(() => {});
+        }
+    }
+
+    try {
+        if (mod.clientInterface && typeof mod.clientInterface.on === 'function') {
+            mod.clientInterface.on('ready', () => scheduleAutoRefresh());
+        }
+    } catch (_) {}
+
     mod.setTimeout(() => {
         announceUi();
         refreshGameId();
@@ -1400,29 +1430,7 @@ module.exports = function TitleChanger(mod) {
         if (titleSync && cfg.online !== false) {
             currentSyncStatus = titleSync.isConnected() ? 'connected' : 'disconnected';
         }
-        titleData.discoverTitleDataIndex(mod).then((index) => {
-            if (index && index.ids && index.ids.size) {
-                const remapped = titleData.applyTitleDataIndexToTitles(titlesCache, index.ids, index.stringMap);
-                if (remapped) {
-                    try { titleData.saveTitlesToFile(titlesCache); } catch (_) {}
-                    broadcastTitles();
-                }
-            }
-            return titleData.discoverAnimatedApplyIds(mod, titlesCache);
-        }).then((extra) => {
-            const { changed, ids } = titleData.markAnimatedTitles(titlesCache, extra || []);
-            const server = titleData.getActiveServer() || titleData.getConnectedServer(mod);
-            const where = server?.name && server.name !== 'unknown' ? server.name : 'this server';
-            const fxCount = extra && extra.length ? extra.length : 0;
-            log(`FX scan: ${fxCount} TitleData plate(s) with effects on ${where}`);
-            if (changed) {
-                try { titleData.saveTitlesToFile(titlesCache); } catch (_) {}
-                broadcastTitles();
-                scheduleBroadcastUiState();
-            }
-        }).catch((err) => {
-            log(`FX scan failed: ${err && err.message ? err.message : err}`);
-        });
+        scheduleAutoRefresh();
     }, 500);
 
     this.destructor = () => {

@@ -1,5 +1,11 @@
 # Title Changer — Changelog
 
+## 2.7.12 (2026-08-25)
+
+### Changed
+- **No Common titles** — the list only shows Rare / FX plates. Common is gone from the rarity tabs.
+- **Auto client dump** — Refresh finds which TERA client Toolbox is attached to (Asura / Agaia / Classic) and pulls titles from that client's DataCenter. It also dumps once on login so you do not have to click Refresh.
+
 ## 2.7.11 (2026-08-25)
 
 ### Fixed
