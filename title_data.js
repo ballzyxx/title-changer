@@ -585,8 +585,17 @@ function isAsuraServer(server) {
     return /asura/i.test(name);
 }
 
+/** Local 100.02 uses planet id 2800 (same as live Agaia). Match by name only. */
+function isLocalTestServer(server) {
+    const s = server || getActiveServer();
+    if (!s) return false;
+    const name = String(s.name || s.key || '');
+    if (/agaia|agais/i.test(name)) return false;
+    return /local(\s+test)?(\s+shard)?|local\s*100|100\.02/i.test(name);
+}
+
 function asuraCustomsEnabled() {
-    return isAsuraServer();
+    return isAsuraServer() || isLocalTestServer();
 }
 
 /** Asura custom cosmetics only. Agaia 99101–99116 battleground titles stay. */
@@ -1823,6 +1832,7 @@ module.exports = {
     setActiveServer,
     getActiveServer,
     isAsuraServer,
+    isLocalTestServer,
     asuraCustomsEnabled,
     isAsuraOnlyApplyId,
     loadTitlesServerMeta,

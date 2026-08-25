@@ -1,5 +1,10 @@
 # Title Changer — Changelog
 
+## 2.7.10 (2026-08-25)
+
+### Changed
+- **Local 100.02** — Asura custom plates (Leaflet, Easter Bunny, `99300–99324`, …) are listed again on this PC’s local shard. Detection is by server **name** (`Local test shard` / `100.02`), not id 2800, so live Agaia stays filtered.
+
 ## 2.7.9 (2026-08-23)
 
 ### Fixed
