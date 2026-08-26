@@ -1,5 +1,19 @@
 # Title Changer — Changelog
 
+## 2.7.15 (2026-08-27)
+
+### Fixed
+- **Agaia Rare** — only Demokron Exterminator (`556512`) and Harbinger of Shadows (`540020`) were added as FX plates. Gold `101` uniques (Bloody God, Void Emperor, anniversary, Treasure Hunter, FLAME of WILL, Demigod) stay out of Rare
+
+---
+
+## 2.7.14 (2026-08-27)
+
+### Fixed
+- **Agaia animated uniques** — Demokron Exterminator and Harbinger of Shadows are real nameplate FX on Agaia (same apply ids as the gold 101 plates). Rare on Agaia now includes suffix `101`/`201` uniques; Asura still treats those ids as color-only
+
+---
+
 ## 2.7.13 (2026-08-25)
 
 ### Fixed

@@ -147,6 +147,7 @@ function isEventApplyId(applyId) {
 const ANIMATED_APPLY_SKIP = new Set([999]);
 const ANIMATED_APPLY_SEED = new Set([
     540001, 540002, 800000,
+    540020, 556512,
 ]);
 /** Unique-color plates (gold/yellow 101) with no nameplate FX — Bloody God, Void Emperor, … */
 const UNIQUE_COLOR_APPLY_IDS = new Set([
@@ -181,7 +182,7 @@ function rememberBlankApplyId(applyId) {
 
 loadBlankApplyIds();
 const TITLE_FX_ATTR = /effect|fx|anim|particle|aura|shader|classfx|titleclass|titlefx|titleStyle|fontSwap|nameplate|glow/i;
-const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion)$/i;
+const ANIMATED_NAME_RE = /^(ace|the colosseum grand champion|the colosseum champion|demokron exterminator|harbinger of shadows)$/i;
 const ANIMATED_NAME_PARTIAL_RE = /^(skyring|fraywind|stronghold|shore hold) grand champion$|^(skyring|fraywind|stronghold) champion$|^the champion of shore hold$/i;
 const LEADERBOARD_FIRST_RE = /leaderboard rewards[\s\S]*1st place|first place on the battleground leaderboard/i;
 const GOLD_COLORS = new Set(['yellow', 'gold', 'orange']);
@@ -228,12 +229,14 @@ function collectAnimatedApplyIds(titles, extraIds) {
         ids.add(n);
     }
     for (const t of titles || []) {
-        if (!t || t.kind !== 'title') continue;
+        if (!t) continue;
+        const namedFx = looksAnimatedName(t.name) && !looksLikeJunkFxName(t.name);
+        if (t.kind && t.kind !== 'title' && !namedFx) continue;
         const aid = Number(t.applyId);
         if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) continue;
         if (UNIQUE_COLOR_APPLY_IDS.has(aid)) continue;
         if (!asura && isAsuraOnlyApplyId(aid)) continue;
-        if (looksAnimatedName(t.name) && !looksLikeJunkFxName(t.name)) ids.add(aid);
+        if (namedFx) ids.add(aid);
         const suf = Number(t.id) % 1000;
         if (asura && suf === 411 && !looksLikeJunkFxName(t.name)) ids.add(aid);
         if (asura && suf === 5 && isEventApplyId(aid) && /\bchampion\b/i.test(String(t.name || '')) && !looksLikeJunkFxName(t.name)) {
@@ -286,6 +289,7 @@ function hasLeaderboardRewardString(t, titles) {
 
 function isHiddenNonWearableTitle(t, titles) {
     if (isBlankNameplateTitle(t)) return true;
+    if (looksAnimatedName(t?.name) && !looksLikeJunkFxName(t?.name)) return false;
     if (t && t.inTitleData === false && hasLeaderboardRewardString(t, titles)) {
         const aid = applyIdOfTitle(t);
         return !ANIMATED_APPLY_SEED.has(aid);
@@ -2048,6 +2052,8 @@ module.exports = {
     isEventApplyId,
     isGreenEventApplyId,
     bindKnownEventTitles,
+    looksAnimatedName,
+    looksLikeJunkFxName,
     isAnimatedApplyId,
     isAnimatedTitle,
     collectAnimatedApplyIds,

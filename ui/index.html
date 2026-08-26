@@ -648,8 +648,11 @@ function invalidateUiCaches() {
 
 function isWearableTitle(t) {
     if (!t) return false;
-    if (t.kind && t.kind !== 'title') return false;
     if (looksLikeDescription(t.name)) return false;
+    const namedFx = typeof titleData.looksAnimatedName === 'function'
+        && titleData.looksAnimatedName(t.name)
+        && !(typeof titleData.looksLikeJunkFxName === 'function' && titleData.looksLikeJunkFxName(t.name));
+    if (t.kind && t.kind !== 'title' && !namedFx) return false;
     if (titleData.isHiddenNonWearableTitle(t, allTitles)) return false;
     if (typeof titleData.isAsuraOnlyApplyId === 'function' && titleData.isAsuraOnlyApplyId(t.applyId)
         && typeof titleData.asuraCustomsEnabled === 'function' && !titleData.asuraCustomsEnabled()) {
