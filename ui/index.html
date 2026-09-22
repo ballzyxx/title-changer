@@ -503,8 +503,7 @@
 
     <div class="presets" id="presetsBar">
         <span class="presets-label">Rarity</span>
-        <button type="button" class="preset-btn active" data-rarity="">All</button>
-        <button type="button" class="preset-btn rare" data-rarity="Rare">Rare</button>
+        <button type="button" class="preset-btn rare active" data-rarity="Rare">Rare</button>
     </div>
 
     <div class="filters">
@@ -575,7 +574,7 @@ let state = { version: null, desiredTitle: null, favorites: [], recent: [], sort
 let favoritesSet = new Set();
 let filterTimer = null;
 let refreshBusy = false;
-let activeRarity = '';
+let activeRarity = 'Rare';
 let favoritesOnly = false;
 let sortBy = 'rarity';
 
@@ -1018,7 +1017,7 @@ function refreshPresetTabs() {
         const n = rarityCounts[rarity] || 0;
         btn.hidden = n === 0;
         btn.textContent = `${rarity} (${n})`;
-        if (n === 0 && activeRarity === rarity) activeRarity = '';
+        if (n === 0 && activeRarity === rarity) activeRarity = 'Rare';
     }
     for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
         btn.classList.toggle('active', (btn.dataset.rarity || '') === activeRarity);
@@ -1039,7 +1038,7 @@ function applyFilter(opts) {
         } else if (titlesOnly) {
             return false;
         }
-        if (activeRarity && displayRarity(t) !== activeRarity) return false;
+        if (displayRarity(t) !== 'Rare') return false;
         if (favoritesOnly && !isFavorite(t.id)) return false;
         if (!q) return true;
         return String(t.id).includes(q)

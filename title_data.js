@@ -544,10 +544,18 @@ function realPathSafe(p) {
     }
 }
 
+const GENERIC_CLIENT_DIRS = new Set(['tera', 'binaries', 'bin', 'client', 's1game', 's1data', 'games']);
+
 function nameClientFromPath(p) {
     const s = String(p || '');
     for (const hint of CLIENT_HINTS) {
         if (hint.re.test(s)) return hint.name;
+    }
+    const parts = s.split(/[\\/]+/).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) {
+        const part = parts[i];
+        if (GENERIC_CLIENT_DIRS.has(part.toLowerCase())) continue;
+        return part;
     }
     return 'Unknown';
 }
@@ -634,7 +642,10 @@ function detectGameClient(mod) {
 function describeGameClient(client) {
     const c = client || lastDetectedClient;
     if (!c) return 'the connected game client';
-    const name = c.name && c.name !== 'Unknown' ? `${c.name} client` : 'this game client';
+    const short = /^(Asura|Agaia|Classic)$/.test(c.name || '');
+    const name = !c.name || c.name === 'Unknown'
+        ? 'this game client'
+        : (short ? `${c.name} client` : c.name);
     return c.dataCenterName ? `${name} (${c.dataCenterName})` : name;
 }
 
@@ -689,9 +700,10 @@ let asuraClientDumpCache = null;
 function saveTitlesServerMeta(server) {
     try {
         const prev = loadTitlesServerMeta() || {};
+        const sameServer = !!(prev.serverKey && server && server.key && prev.serverKey === server.key);
         const dumpFlag = asuraClientDumpCache != null
             ? asuraClientDumpCache
-            : (typeof prev.asuraClientDump === 'boolean' ? prev.asuraClientDump : undefined);
+            : (sameServer && typeof prev.asuraClientDump === 'boolean' ? prev.asuraClientDump : undefined);
         const client = lastDetectedClient;
         const payload = {
             serverKey: server.key,
@@ -724,14 +736,19 @@ let activeServerCache = null;
 
 function setActiveServer(server) {
     if (server && typeof server === 'object') {
-        activeServerCache = {
+        const next = {
             id: server.id != null ? server.id : server.serverId,
             name: server.name || server.serverName || 'unknown',
             key: server.key || server.serverKey || null,
         };
-        if (activeServerCache.id != null && !activeServerCache.key) {
-            activeServerCache.key = `${activeServerCache.id}-${activeServerCache.name}`;
+        if (next.id != null && !next.key) {
+            next.key = `${next.id}-${next.name}`;
         }
+        const prev = activeServerCache;
+        if (prev && prev.key && next.key && prev.key !== next.key) {
+            asuraClientDumpCache = null;
+        }
+        activeServerCache = next;
         saveTitlesServerMeta({
             key: activeServerCache.key,
             id: activeServerCache.id,
@@ -801,24 +818,33 @@ function persistedAsuraClientDump() {
     return false;
 }
 
+function titlesContainAsuraCustoms(titles) {
+    if (dumpHasAsuraClientStrings(titles)) return true;
+    for (const t of titles || []) {
+        if (!t || (t.kind && t.kind !== 'title')) continue;
+        if (isAsuraOnlyApplyId(t.applyId)) return true;
+    }
+    return false;
+}
+
 /**
- * Asura custom plates (99300–99324) are listed when:
- * - the connected shard is Asura or this PC's local 100.02, or
- * - a live DataCenter refresh found Asura-only strings (Asura client).
- * Do not infer from titles.json alone — GitHub ships an Asura dump.
+ * Custom plates (99300–99324) follow the DataCenter of the client you are in.
+ * A server name or id does not turn them on. A different server does not keep
+ * the previous dump.
  */
 function asuraCustomsEnabled(titles) {
-    if (isAsuraServer() || isLocalTestServer()) return true;
-    if (lastDetectedClient?.name === 'Asura') return true;
-    if (lastDetectedClient?.name === 'Agaia' || lastDetectedClient?.name === 'Classic') {
-        if (Array.isArray(titles) && titles.length) return dumpHasAsuraClientStrings(titles);
-        return asuraClientDumpCache === true;
-    }
+    if (Array.isArray(titles) && titles.length) return titlesContainAsuraCustoms(titles);
+    if (asuraClientDumpCache != null) return asuraClientDumpCache === true;
     const meta = loadTitlesServerMeta();
-    if (meta && /asura/i.test(String(meta.clientName || ''))) return true;
-    if (persistedAsuraClientDump()) return true;
-    if (Array.isArray(titles) && titles.length && dumpHasAsuraClientStrings(titles)) return true;
-    return false;
+    const active = getActiveServer();
+    if (!meta || typeof meta.asuraClientDump !== 'boolean') return false;
+    if (active && active.key && meta.serverKey && active.key !== meta.serverKey) return false;
+    const client = lastDetectedClient;
+    if (client && client.root && meta.clientRoot
+        && path.normalize(client.root).toLowerCase() !== path.normalize(meta.clientRoot).toLowerCase()) {
+        return false;
+    }
+    return meta.asuraClientDump;
 }
 
 /** Asura custom cosmetics only. Agaia 99101–99116 battleground titles stay. */
@@ -1028,17 +1054,19 @@ function bindApplyIdInCache(titles, applyId, stringIds, nameHint) {
 }
 
 function bindKnownEventTitles(titles) {
-    if (!asuraCustomsEnabled()) return false;
+    if (!asuraCustomsEnabled(titles)) return false;
     if (!Array.isArray(titles)) return false;
     let changed = false;
     for (const [key, known] of Object.entries(KNOWN_EVENT_APPLY_LINKS)) {
         const aid = Number(key);
         const prev = titles.find((t) => Number(t.applyId) === aid && t.kind === 'title')
             || titles.find((t) => (known.stringIds || []).includes(t.id));
+        if (!prev) continue;
+        const keepName = prev.name && !isPlaceholderTitleName(prev.name) ? prev.name : known.name;
         upsertTitleMeta(titles, {
             applyId: aid,
             stringIds: known.stringIds,
-            name: known.name,
+            name: keepName,
             rarity: 'Rare',
             color: 'red',
             category: 'event',
@@ -1046,7 +1074,7 @@ function bindKnownEventTitles(titles) {
             source: 'discovered',
         });
         const next = titles.find((t) => Number(t.applyId) === aid && t.kind === 'title');
-        if (!prev || prev !== next || prev.kind !== 'title' || prev.name !== known.name || prev.applyId !== aid) {
+        if (prev !== next || prev.kind !== 'title' || prev.name !== keepName || prev.applyId !== aid) {
             changed = true;
         }
     }
@@ -1105,11 +1133,11 @@ function applyLearnedApplyToTitles(titles, learned) {
     if (!learned || typeof learned !== 'object') return titles;
     for (const entry of Object.values(learned)) {
         const known = KNOWN_EVENT_APPLY_LINKS[entry.applyId];
-        if (!asuraCustomsEnabled() && isAsuraOnlyApplyId(entry.applyId)) continue;
-        if (isEmptyTitleName(entry.name) && !known) continue;
         const sids = [...(entry.stringIds || []), ...(known?.stringIds || [])];
         const inDump = (titles || []).some((t) => t.applyId === entry.applyId || sids.includes(t.id));
-        if (!inDump && !known) continue;
+        if (!inDump) continue;
+        if (!asuraCustomsEnabled(titles) && isAsuraOnlyApplyId(entry.applyId)) continue;
+        if (isEmptyTitleName(entry.name) && !known) continue;
         upsertTitleMeta(titles, {
             applyId: entry.applyId,
             stringIds: sids,
@@ -1825,7 +1853,7 @@ async function fetchTitlesFromDataCenter(mod) {
 
     raw = raw.filter((t) => Number.isFinite(t.id) && t.name && !isEmptyTitleName(t.name));
     raw.sort((a, b) => a.id - b.id);
-    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw) || client.name === 'Asura');
+    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw));
 
     let achievements = await queryAll(mod, '/AchievementData/Achievement/', true, true);
     if (!achievements.length) {
@@ -1857,7 +1885,8 @@ async function fetchTitlesFromDataCenter(mod) {
         if (!Number.isFinite(aid) || aid <= 0) continue;
         bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
     }
-    if (asuraCustomsEnabled(raw)) bindKnownEventTitles(enriched);
+    rememberAsuraClientDump(dumpHasAsuraClientStrings(raw) || titlesContainAsuraCustoms(enriched));
+    if (asuraCustomsEnabled(enriched)) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
     let extraAnimated = [];

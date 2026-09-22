@@ -1,5 +1,13 @@
 # Title Changer — Changelog
 
+## 2.7.16 (2026-09-22)
+
+### Changed
+- **Any server** — login reads the client you launched and the server you joined, then loads that DataCenter. A different server gets a new list.
+- **Rare only** — the window lists only Rare plates.
+
+---
+
 ## 2.7.15 (2026-08-27)
 
 ### Fixed

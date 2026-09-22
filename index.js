@@ -757,6 +757,8 @@ module.exports = function TitleChanger(mod) {
             titleData.markAnimatedTitles(titlesCache);
             broadcastTitles();
             scheduleBroadcastUiState();
+            autoRefreshAttempts = 0;
+            scheduleAutoRefresh();
         } catch (_) {}
         if (desiredTitle !== null && event.title !== undefined) {
             event.title = desiredTitle;
@@ -1042,7 +1044,12 @@ module.exports = function TitleChanger(mod) {
             const where = typeof titleData.describeGameClient === 'function'
                 ? titleData.describeGameClient(client)
                 : (updated.server?.name && updated.server.name !== 'unknown' ? updated.server.name : 'the connected game client');
-            const msg = `Loaded ${updated.length.toLocaleString()} titles from ${where}.`;
+            const serverName = updated.server && updated.server.name && updated.server.name !== 'unknown'
+                ? updated.server.name
+                : null;
+            const msg = serverName
+                ? `Loaded titles from ${serverName} (${where}). List shows Rare only.`
+                : `Loaded titles from ${where}. List shows Rare only.`;
             if (source !== 'ui' && source !== 'auto') log(msg);
             if (source === 'auto') log(msg);
             return { ok: true, count: updated.length, message: msg, server: updated.server, client };
@@ -1387,10 +1394,24 @@ module.exports = function TitleChanger(mod) {
     }
 
     let autoRefreshKey = null;
+    let autoRefreshAttempts = 0;
+    let autoRefreshPending = false;
     async function maybeAutoRefreshFromClient() {
-        if (refreshInFlight) return;
+        if (refreshInFlight) {
+            autoRefreshPending = true;
+            return;
+        }
         const client = typeof titleData.detectGameClient === 'function' ? titleData.detectGameClient(mod) : null;
-        const key = client?.root || client?.name || 'default';
+        const server = typeof titleData.getConnectedServer === 'function' ? titleData.getConnectedServer(mod) : null;
+        if (!server || server.id == null || !server.name || server.name === 'unknown') {
+            if (autoRefreshAttempts < 8) {
+                autoRefreshAttempts += 1;
+                scheduleAutoRefresh();
+            }
+            return;
+        }
+        autoRefreshAttempts = 0;
+        const key = `${client?.root || client?.name || 'default'}|${server.key}`;
         if (autoRefreshKey === key) return;
         const result = await refreshTitlesFromServer('auto');
         if (result.ok) {
@@ -1398,6 +1419,10 @@ module.exports = function TitleChanger(mod) {
             broadcastUiState();
         } else {
             log(result.message || 'Auto title dump skipped.');
+        }
+        if (autoRefreshPending) {
+            autoRefreshPending = false;
+            scheduleAutoRefresh();
         }
     }
 
