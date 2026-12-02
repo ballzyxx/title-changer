@@ -654,7 +654,13 @@ function createTitleSync(mod, options) {
         }, RECONNECT_MS);
     }
 
+    // mod.game is shared by all mods and is not cleaned up on unload, so destroy() removes this.
+    function onLeaveGame() {
+        sessionPublished = false;
+    }
+
     function destroy() {
+        try { if (mod.game) mod.game.removeListener('leave_game', onLeaveGame); } catch (_) {}
         if (global.__tcActiveLoginInjector === loginInjector) {
             registry.unregisterLoginInjector(loginInjector);
             global.__tcActiveLoginInjector = null;
@@ -679,9 +685,7 @@ function createTitleSync(mod, options) {
     });
 
     if (mod.game && typeof mod.game.on === 'function') {
-        mod.game.on('leave_game', () => {
-            sessionPublished = false;
-        });
+        mod.game.on('leave_game', onLeaveGame);
     }
 
     if (cfg.online !== false) {

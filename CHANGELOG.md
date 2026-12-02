@@ -1,5 +1,13 @@
 # Title Changer — Changelog
 
+## 2.7.17 (2026-12-03)
+
+### Fixed
+- **Reload** — the old copy no longer keeps running after a reload. Its `leave_game` and client `ready` listeners are removed on unload, so it can't save its old settings over a title you picked after the reload.
+- **Character switch** — the saved achievement list is cleared when you leave the game, so the next character never gets the previous character's list.
+
+---
+
 ## 2.7.16 (2026-09-22)
 
 ### Changed

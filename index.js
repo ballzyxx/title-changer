@@ -740,13 +740,17 @@ module.exports = function TitleChanger(mod) {
         reapplyTitleIfNeeded();
     });
 
+    // mod.game is shared by all mods and is not cleaned up on unload, so the destructor removes this.
+    const onLeaveGame = () => {
+        // The saved list belongs to this character; don't resend it to the next one.
+        lastAchievementEvent = null;
+        if (currentCharacterName) {
+            cfg.perCharacter[currentCharacterName] = snapshotProfile();
+            save();
+        }
+    };
     if (mod.game && typeof mod.game.on === 'function') {
-        mod.game.on('leave_game', () => {
-            if (currentCharacterName) {
-                cfg.perCharacter[currentCharacterName] = snapshotProfile();
-                save();
-            }
-        });
+        mod.game.on('leave_game', onLeaveGame);
     }
 
     mod.hook('S_LOGIN', '*', (event) => {
@@ -1434,9 +1438,10 @@ module.exports = function TitleChanger(mod) {
         }
     }
 
+    const onClientReady = () => scheduleAutoRefresh();
     try {
         if (mod.clientInterface && typeof mod.clientInterface.on === 'function') {
-            mod.clientInterface.on('ready', () => scheduleAutoRefresh());
+            mod.clientInterface.on('ready', onClientReady);
         }
     } catch (_) {}
 
@@ -1462,6 +1467,8 @@ module.exports = function TitleChanger(mod) {
         if (onChangeZone && mod.game && mod.game.me) {
             try { mod.game.me.removeListener('change_zone', onChangeZone); } catch (_) {}
         }
+        try { if (mod.game) mod.game.removeListener('leave_game', onLeaveGame); } catch (_) {}
+        try { if (mod.clientInterface) mod.clientInterface.removeListener('ready', onClientReady); } catch (_) {}
         if (titleSync) titleSync.destroy();
         unregisterUiHotkey();
         closeUi();
