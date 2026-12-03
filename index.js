@@ -304,6 +304,9 @@ module.exports = function TitleChanger(mod) {
     let peerAppliedTitles = new Map();
     const peerApplyLastAt = new Map();
     const nearbyTitleByPlayer = new Map();
+    // The title the game itself gave each nearby player (never one this mod applied),
+    // so it can be put back when a friend turns their synced title off.
+    const realPeerTitles = new Map();
     const PEER_APPLY_MIN_MS = 3000;
     let uiBroadcastTimer = null;
     let titlesSaveTimer = null;
@@ -694,7 +697,16 @@ module.exports = function TitleChanger(mod) {
             const id = normalizeGameId(gameId);
             const peerTitle = title != null ? title : titleSync.getPeerTitle(gameId);
             if (peerTitle == null) {
-                if (id) peerAppliedTitles.delete(id);
+                // Their synced title is gone: show the title the game gave them again.
+                if (id && peerAppliedTitles.delete(id)) {
+                    peerApplyLastAt.delete(id);
+                    const real = realPeerTitles.get(id);
+                    if (real != null) {
+                        try {
+                            mod.send('S_APPLY_TITLE', 3, { gameId: toPacketGameId(gameId), title: real, titleCount: 1 });
+                        } catch (_) {}
+                    }
+                }
                 return;
             }
             applyPeerTitleLive(gameId, peerTitle, forceApply);
@@ -753,6 +765,14 @@ module.exports = function TitleChanger(mod) {
         mod.game.on('leave_game', onLeaveGame);
     }
 
+    // Load this character's title as soon as it logs in. Unicast logs in to the relay from its own
+    // S_LOGIN hook (order 0), and title sync adds the title to that login, so the profile must already
+    // be this character's. It used to switch only at S_SPAWN_ME, so the relay (and this character's own
+    // login packet) got the previous character's title.
+    mod.hook('S_LOGIN', '*', { order: -1000 }, (event) => {
+        if (event && event.name) switchCharacter(String(event.name));
+    });
+
     mod.hook('S_LOGIN', '*', (event) => {
         refreshGameId();
         try {
@@ -770,8 +790,9 @@ module.exports = function TitleChanger(mod) {
         }
     });
 
-    mod.hook('S_APPLY_TITLE', 3, { order: -Infinity, filter: { fake: null } }, (event) => {
+    mod.hook('S_APPLY_TITLE', 3, { order: -Infinity, filter: { fake: null } }, (event, fake) => {
         trackNearbyTitle(event);
+        if (!fake) rememberRealPeerTitle(event);
     });
 
     mod.hook('S_APPLY_TITLE', 3, HOOK_OPTS, (event) => {
@@ -795,11 +816,22 @@ module.exports = function TitleChanger(mod) {
 
     mod.hook('S_DESPAWN_USER', '*', { filter: { fake: null } }, (event) => {
         const id = normalizeGameId(event.gameId);
-        if (id) nearbyTitleByPlayer.delete(id);
+        if (id) {
+            nearbyTitleByPlayer.delete(id);
+            realPeerTitles.delete(id);
+        }
     });
 
-    mod.hook('S_SPAWN_USER', '*', { order: -Infinity, filter: { fake: null } }, (event) => {
+    function rememberRealPeerTitle(event) {
+        if (!event || event.gameId == null || event.title === undefined) return;
+        const id = normalizeGameId(event.gameId);
+        if (!id || (myGameId && sameGameId(event.gameId, myGameId))) return;
+        realPeerTitles.set(id, event.title);
+    }
+
+    mod.hook('S_SPAWN_USER', '*', { order: -Infinity, filter: { fake: null } }, (event, fake) => {
         trackNearbyTitle(event);
+        if (!fake) rememberRealPeerTitle(event);
     });
 
     mod.hook('S_SPAWN_USER', '*', HOOK_OPTS, (event) => {

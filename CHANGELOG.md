@@ -1,5 +1,15 @@
 # Title Changer — Changelog
 
+## 2.7.18 (2026-12-03)
+
+### Fixed
+- **Title sync on character switch** — the character's title now loads when it logs in, before Unicast logs in to the relay. Before, the relay (and the new character's own nameplate) got the previous character's title, so a character with no title chosen showed up to friends with the last one's.
+- **"!title off" reaches friends** — when your relay data no longer has a title, friends drop it and see your real title again. Before, they kept the old one until you left their view.
+- **Live title updates** — sent to the relay as key and value, the way Unicast sends its own changes. Before, the title was never in them, so changes only reached friends through a relay re-login.
+- **Less relay traffic** — no more "send me your title" broadcasts for every nearby player (they never got a usable answer and made every friend's Unicast redraw you), and no relay re-login on every loading screen unless your title changed. Requests from friends on older versions are still answered.
+
+---
+
 ## 2.7.17 (2026-12-03)
 
 ### Fixed

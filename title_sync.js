@@ -98,7 +98,14 @@ function createTitleSync(mod, options) {
     let isRepublishing = false;
     let sessionPublished = false;
     let peerRefreshTimers = [];
-    let lastTitlePushForPeerAt = 0;
+    let lastWantReplyAt = 0;
+    // What the relay last got from us, so a loading screen doesn't resend an unchanged title.
+    // undefined = nothing sent yet this session.
+    let publishedTitle;
+    let lastEmittedTitle;
+    // Unicast's own appearance object for this character. The title keys live in it on purpose:
+    // Unicast sometimes sends its whole look to the relay at once, and the title has to survive that.
+    let unicastAppearance = null;
     const peerWantAt = new Map();
     const pendingRejoin = new Set();
     const peers = new Map();
@@ -115,6 +122,15 @@ function createTitleSync(mod, options) {
         if (!appearance || typeof appearance !== 'object') return;
 
         const title = getDesiredTitle();
+        writeTitleKeys(appearance, title, local);
+        unicastAppearance = appearance;
+        publishedTitle = title;
+        lastEmittedTitle = title;
+
+        lastLocalLoginArgs = argsToLoginArray(args);
+    }
+
+    function writeTitleKeys(appearance, title, local) {
         if (title == null) {
             delete appearance[TC_TITLE_KEY];
             delete appearance[TC_NAME_KEY];
@@ -124,8 +140,6 @@ function createTitleSync(mod, options) {
             appearance[TC_NAME_KEY] = local.name;
             appearance[TC_SERVER_KEY] = local.serverKey;
         }
-
-        lastLocalLoginArgs = argsToLoginArray(args);
     }
 
     if (global.__tcActiveLoginInjector) {
@@ -226,11 +240,18 @@ function createTitleSync(mod, options) {
     }
 
     function onPeerAppearance(gameId, data) {
-        if (!data || data[TC_TITLE_KEY] == null) return;
+        if (!data || typeof data !== 'object') return;
         const id = normalizeGameId(gameId);
         const prev = id ? peers.get(id) : null;
+        const recentlyLive = prev && prev.live && Date.now() - (prev.liveAt || 0) < 15000;
+        if (data[TC_TITLE_KEY] == null) {
+            // Their relay data no longer has a title ("!title off", or a character without one).
+            // A live update that just arrived wins over an older copy of their data.
+            if (prev && !recentlyLive && peers.delete(id)) onPeerChange?.(id);
+            return;
+        }
         const incoming = Number(data[TC_TITLE_KEY]);
-        if (prev && prev.live && prev.title !== incoming && Date.now() - (prev.liveAt || 0) < 15000) {
+        if (recentlyLive && prev.title !== incoming) {
             return;
         }
         setPeer(gameId, data[TC_TITLE_KEY], {
@@ -239,30 +260,28 @@ function createTitleSync(mod, options) {
         }, false);
     }
 
-    function emitTitleKey(local) {
+    // The relay takes updateKey(key, value) and adds the sender's id itself, the same way Unicast
+    // sends its own keys. This used to send (gameId, key, value), so the title never arrived and
+    // every message made the other players' Unicast redraw this character for nothing.
+    function emitTitleKey(local, force) {
         if (!bridgeWrapper?.isConnected || !local) return;
+        const title = local.title == null ? null : local.title;
+        if (!force && title === lastEmittedTitle) return;
+        lastEmittedTitle = title;
+        if (unicastAppearance) writeTitleKeys(unicastAppearance, title, local);
         try {
-            bridgeWrapper.emit('updateKey', local.gameId, TC_TITLE_KEY, local.title == null ? null : local.title);
+            bridgeWrapper.emit('updateKey', TC_TITLE_KEY, title);
+            publishedTitle = title;
         } catch (_) {}
     }
 
-    function emitTitleKeyFresh(local) {
-        if (!bridgeWrapper?.isConnected || !local) return;
-        try {
-            if (local.title != null) {
-                bridgeWrapper.emit('updateKey', local.gameId, TC_TITLE_KEY, null);
-            }
-            mod.setTimeout(() => {
-                try {
-                    bridgeWrapper.emit('updateKey', local.gameId, TC_TITLE_KEY, local.title ?? null);
-                } catch (_) {}
-            }, 80);
-        } catch (_) {}
-    }
-
+    // Older Title Changer versions still ask with a broadcast; answer them, at most every 2 s.
     function respondToTitleRequest(local) {
         if (!local) return;
-        emitTitleKeyFresh(local);
+        const now = Date.now();
+        if (now - lastWantReplyAt < 2000) return;
+        lastWantReplyAt = now;
+        emitTitleKey(local, true);
     }
 
     function ingestCachedRelayUsers() {
@@ -271,16 +290,6 @@ function createTitleSync(mod, options) {
         for (const [gid, data] of Object.entries(users)) {
             onPeerAppearance(gid, data);
         }
-    }
-
-    function pushTitleForNewPeer(remoteGid) {
-        const local = getLocalIdentity();
-        if (!local || normalizeGameId(remoteGid) === local.gameId) return;
-        if (getDesiredTitle() == null) return;
-        const now = Date.now();
-        if (now - lastTitlePushForPeerAt < 800) return;
-        lastTitlePushForPeerAt = now;
-        emitTitleKeyFresh(local);
     }
 
     function handleTitleWantRequest(gameId, key, value) {
@@ -328,21 +337,17 @@ function createTitleSync(mod, options) {
         const local = getLocalIdentity();
         if (!local) return false;
 
+        // Never resend another character's login (the next character hasn't logged in to the relay yet).
+        if (normalizeGameId(lastLocalLoginArgs[0]) !== local.gameId) return false;
+
         const loginArgs = lastLocalLoginArgs.slice();
         const appearance = loginArgs[1];
-        if (appearance && typeof appearance === 'object') {
-            if (local.title == null) {
-                delete appearance[TC_TITLE_KEY];
-            } else {
-                appearance[TC_TITLE_KEY] = local.title;
-                appearance[TC_NAME_KEY] = local.name;
-                appearance[TC_SERVER_KEY] = local.serverKey;
-            }
-        }
+        if (appearance && typeof appearance === 'object') writeTitleKeys(appearance, local.title, local);
 
         isRepublishing = true;
         try {
             bridgeWrapper.emit('login', ...loginArgs);
+            publishedTitle = local.title;
             return true;
         } catch (err) {
             log(`Title sync relay failed: ${err.message}`);
@@ -367,8 +372,7 @@ function createTitleSync(mod, options) {
         const local = getLocalIdentity();
         if (!local) return false;
 
-        if (freshEmit) emitTitleKeyFresh(local);
-        else emitTitleKey(local);
+        emitTitleKey(local, !!freshEmit);
 
         if (includeRepublish && lastLocalLoginArgs) scheduleRepublish();
         return true;
@@ -398,10 +402,12 @@ function createTitleSync(mod, options) {
                     log('Title sync live (Unicast relay).');
                 }
                 sessionPublished = false;
+                publishedTitle = undefined;
+                lastEmittedTitle = undefined;
                 mod.setTimeout(() => {
                     tryAttach(true);
                     ingestCachedRelayUsers();
-                    if (getDesiredTitle() != null) announcePresence();
+                    if (getDesiredTitle() !== publishedTitle) announcePresence();
                     else schedulePeerRefresh();
                 }, 900);
                 emitStatus();
@@ -410,12 +416,11 @@ function createTitleSync(mod, options) {
                 if (!users || typeof users !== 'object') return;
                 for (const [gid, data] of Object.entries(users)) onPeerAppearance(gid, data);
             }],
-            ['addUser', (gid, data) => {
-                onPeerAppearance(gid, data);
-                pushTitleForNewPeer(gid);
-            }],
+            // A newcomer gets our title from the relay's copy of our data, so no extra broadcast here.
+            ['addUser', (gid, data) => onPeerAppearance(gid, data)],
             ['rmUser', onRmUser],
             ['updateKey', onBridgeUpdateKey],
+            ['rmKey', (gid, key) => { if (key === TC_TITLE_KEY) onBridgeUpdateKey(gid, key, null); }],
         ];
 
         bridgeHandlers = handlers;
@@ -428,7 +433,7 @@ function createTitleSync(mod, options) {
         if (wrapper.isConnected) {
             mod.setTimeout(() => {
                 ingestCachedRelayUsers();
-                if (getDesiredTitle() != null) announcePresence();
+                if (getDesiredTitle() !== publishedTitle) announcePresence();
                 else schedulePeerRefresh();
             }, 350);
         }
@@ -522,23 +527,12 @@ function createTitleSync(mod, options) {
         peerRefreshTimers = [];
     }
 
+    // Peers' titles come from the relay's user data ('users', 'addUser', 'updateKey'), which the
+    // registry caches. This used to also broadcast a "send me your title" to everyone for every
+    // nearby player, which never got a usable answer.
     function refreshKnownPeers() {
         if (!bridgeWrapper?.isConnected) return;
-
         ingestCachedRelayUsers();
-
-        const local = getLocalIdentity();
-        if (!local) return;
-
-        try {
-            if (mod.game?.players) {
-                for (const player of mod.game.players.values()) {
-                    if (!player?.gameId) continue;
-                    if (normalizeGameId(player.gameId) === local.gameId) continue;
-                    requestPeerTitle(player.gameId, true);
-                }
-            }
-        } catch (_) {}
     }
 
     function schedulePeerRefresh() {
@@ -567,19 +561,19 @@ function createTitleSync(mod, options) {
         pushLive(true, true);
     }
 
-    function requestPeerTitle(gameId, urgent) {
+    // Called when a player comes into view: pick up their title from the cached relay data.
+    function requestPeerTitle(gameId) {
         if (!bridgeWrapper?.isConnected) return;
         const local = getLocalIdentity();
         const id = normalizeGameId(gameId);
         if (!local || !id || id === local.gameId) return;
 
         const now = Date.now();
-        if (!urgent && now - (peerWantAt.get(id) || 0) < PEER_WANT_COOLDOWN_MS) return;
+        if (now - (peerWantAt.get(id) || 0) < PEER_WANT_COOLDOWN_MS) return;
         peerWantAt.set(id, now);
 
-        try {
-            bridgeWrapper.emit('updateKey', id, TC_WANT_KEY, local.gameId);
-        } catch (_) {}
+        const users = registry.getCachedRelayUsers?.() || global.__tcRelayUserCache;
+        if (users && users[id]) onPeerAppearance(id, users[id]);
     }
 
     function getPeerTitle(gameId, playerName) {
@@ -657,6 +651,11 @@ function createTitleSync(mod, options) {
     // mod.game is shared by all mods and is not cleaned up on unload, so destroy() removes this.
     function onLeaveGame() {
         sessionPublished = false;
+        // The next character logs in to the relay itself; don't resend this one's login meanwhile.
+        lastLocalLoginArgs = null;
+        unicastAppearance = null;
+        publishedTitle = undefined;
+        lastEmittedTitle = undefined;
     }
 
     function destroy() {
@@ -679,7 +678,9 @@ function createTitleSync(mod, options) {
         if (!syncEnabled) return;
         mod.setTimeout(() => {
             tryAttach(true);
-            if (getDesiredTitle() != null) announcePresence();
+            // Resend only when the relay has a different title than this character's (including
+            // none), instead of re-logging in to the relay on every loading screen.
+            if (getDesiredTitle() !== publishedTitle) announcePresence();
             else schedulePeerRefresh();
         }, 1200);
     });
