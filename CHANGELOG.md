@@ -1,5 +1,16 @@
 # Title Changer — Changelog
 
+## 2.9.1 (2026-12-05)
+
+### Fixed
+- **FX Rare is now the client's own list** — each client says which title grades get an animated nameplate effect (`NamePlate → UserName → SpecificEffect`). A title is FX Rare when its grade has one, so it is right on every server. Before, FX Rare came from a built-in list, so on Asura the raid titles (Abyssal Guardian, Holy Wings, True Warlord, …), Popori Master, the Queen/Azart and Phantasm titles, Developer and Harbinger of Disaster showed as Very Rare although they are animated.
+- Grade-4 titles with the "Glory" shine (Solid Brawler, Legendary Champion, Bounty Hunter, …) count as FX Rare too.
+- **Very Rare** is now the special titles with no animation (Bloody God, Demigod, Bloody dawn, and on Asura Fusion Champion / Fusion Guardian).
+- New counts — Asura: FX Rare 111 · Very Rare 5 · Rare 338 · Common 286. Agaia: 324 · 3 · 335 · 306. Own server: 108 · 3 · 333 · 285.
+- Clients with no effect list keep the built-in FX list. Saved lists from 2.9.0 switch over at the next refresh (the automatic one at login does it).
+
+---
+
 ## 2.9.0 (2026-12-05)
 
 ### Changed

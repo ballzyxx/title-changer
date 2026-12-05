@@ -214,7 +214,28 @@ function looksLikeJunkFxName(name) {
     return false;
 }
 
+/**
+ * Apply ids of real titles whose grade has a nameplate effect in this client
+ * (NamePlate/Resource/UserName/SpecificEffect, saved on each real row as nameplateFx).
+ * Null when the list came from a client without that effect list (or before a refresh).
+ */
+function clientFxApplyIds(titles) {
+    let found = false;
+    const ids = new Set();
+    for (const t of titles || []) {
+        if (!t || !t.realTitle || typeof t.nameplateFx !== 'boolean') continue;
+        found = true;
+        if (!t.nameplateFx) continue;
+        const aid = Number(t.applyId);
+        if (Number.isFinite(aid) && !BLANK_APPLY_IDS.has(aid)) ids.add(aid);
+    }
+    return found ? ids : null;
+}
+
 function collectAnimatedApplyIds(titles, extraIds) {
+    // The client's own effect list wins over the built-in guesses below.
+    const fromClient = clientFxApplyIds(titles);
+    if (fromClient) return fromClient;
     const ids = new Set(ANIMATED_APPLY_SEED);
     const asura = asuraCustomsEnabled();
     if (asura) {
@@ -302,6 +323,7 @@ function isAnimatedTitle(t, titles) {
     if (isBlankNameplateTitle(t)) return false;
     const aid = applyIdOfTitle(t);
     if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || BLANK_APPLY_IDS.has(aid)) return false;
+    if (t.realTitle && typeof t.nameplateFx === 'boolean') return t.nameplateFx;
     if (UNIQUE_COLOR_APPLY_IDS.has(aid)) return false;
     if (titles && titles.length) return animatedApplyIdSet(titles).has(aid);
     if (ANIMATED_APPLY_SEED.has(aid)) return true;
@@ -366,7 +388,9 @@ function markAnimatedTitles(titles, extraIds) {
 
 function isAnimatedApplyId(applyId, titles) {
     const aid = Number(applyId);
-    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid) || UNIQUE_COLOR_APPLY_IDS.has(aid)) return false;
+    if (!Number.isFinite(aid) || ANIMATED_APPLY_SKIP.has(aid)) return false;
+    if (titles && titles.length && clientFxApplyIds(titles)) return animatedApplyIdSet(titles).has(aid);
+    if (UNIQUE_COLOR_APPLY_IDS.has(aid)) return false;
     if (titles && titles.length) return animatedApplyIdSet(titles).has(aid);
     if (ANIMATED_APPLY_SEED.has(aid)) return true;
     return false;
@@ -1693,6 +1717,40 @@ function gradeColorFromNode(node, colors) {
     colors.set(g, '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''));
 }
 
+function effectGradeFromNode(node, grades) {
+    const a = node && node.attributes;
+    if (!a) return;
+    const g = Number(a.grade);
+    if (!Number.isFinite(g)) return;
+    if (!a.particleSystem && !a.materialInstanceConstant && !a.additionalParticleSystem) return;
+    grades.add(g);
+}
+
+/**
+ * Title grades that get an animated nameplate effect in this client
+ * (NamePlate → Resource → UserName → SpecificEffect → Effect grade=…).
+ */
+async function queryTitleEffectGrades(mod) {
+    const grades = new Set();
+    for (const row of await queryAll(mod, '/NamePlate/Resource/UserName/SpecificEffect/Effect/', true, false)) {
+        effectGradeFromNode(row, grades);
+    }
+    if (grades.size) return grades;
+    const walk = (node, depth, underUserName) => {
+        if (!node || depth > 8) return;
+        for (const child of node.children || []) {
+            if (!child) continue;
+            if (underUserName && child.name === 'SpecificEffect') {
+                for (const e of child.children || []) effectGradeFromNode(e, grades);
+            } else {
+                walk(child, depth + 1, underUserName || child.name === 'UserName');
+            }
+        }
+    };
+    for (const sheet of await queryAll(mod, '/NamePlate/', true, true)) walk(sheet, 0, false);
+    return grades;
+}
+
 /** Title text colour per achievement grade, as this client draws it on nameplates. */
 async function queryTitleGradeColors(mod) {
     const colors = new Map();
@@ -1721,7 +1779,7 @@ async function queryTitleGradeColors(mod) {
  * the achievement's own text, so it is no longer listed as a title. Event and FX
  * plates keep the old rules. Returns how many real titles were found.
  */
-function applyRealTitles(titles, realByStringId, achievementIds, gradeColors) {
+function applyRealTitles(titles, realByStringId, achievementIds, gradeColors, effectGrades) {
     if (!Array.isArray(titles) || !realByStringId || !realByStringId.size) return 0;
     const realApplyIds = new Set([...realByStringId.values()].map((r) => Number(r.applyId)));
     let count = 0;
@@ -1738,12 +1796,15 @@ function applyRealTitles(titles, realByStringId, achievementIds, gradeColors) {
             const gameHex = real.grade != null && gradeColors ? gradeColors.get(real.grade) : null;
             if (gameHex) t.gameHex = gameHex;
             else delete t.gameHex;
+            if (effectGrades && effectGrades.size && real.grade != null) t.nameplateFx = effectGrades.has(real.grade);
+            else delete t.nameplateFx;
             count++;
             continue;
         }
         if (t.realTitle) delete t.realTitle;
         if (t.grade !== undefined) delete t.grade;
         if (t.gameHex !== undefined) delete t.gameHex;
+        if (t.nameplateFx !== undefined) delete t.nameplateFx;
         if (t.inactive) delete t.inactive;
         if (t.kind !== 'title') continue;
         const aid = Number(t.applyId);
@@ -2120,10 +2181,12 @@ async function fetchTitlesFromDataCenter(mod) {
     // Clients with a TitleData sheet (newer patches) keep using TitleData's own apply ids.
     let achievementTitles = { rewards: [], achievementIds: new Set() };
     let gradeColors = new Map();
+    let effectGrades = new Set();
     if (!titleRows.length) {
         try { achievementTitles = await queryAchievementTitleRewards(mod); } catch (_) {}
         if (achievementTitles.rewards.length) {
             try { gradeColors = await queryTitleGradeColors(mod); } catch (_) {}
+            try { effectGrades = await queryTitleEffectGrades(mod); } catch (_) {}
         }
     }
     const rawIds = new Set(raw.map((t) => t.id));
@@ -2155,7 +2218,7 @@ async function fetchTitlesFromDataCenter(mod) {
     if (!realByStringId.size && asuraCustomsEnabled(enriched)) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
-    const realTitleCount = applyRealTitles(enriched, realByStringId, achievementTitles.achievementIds, gradeColors);
+    const realTitleCount = applyRealTitles(enriched, realByStringId, achievementTitles.achievementIds, gradeColors, effectGrades);
     let extraAnimated = [];
     try { extraAnimated = await discoverAnimatedApplyIds(mod, enriched); } catch (_) {}
     markAnimatedTitles(enriched, extraAnimated);
@@ -2367,6 +2430,8 @@ module.exports = {
     TIER_COLOR,
     rarityForGrade,
     queryTitleGradeColors,
+    queryTitleEffectGrades,
+    clientFxApplyIds,
     saveServerTitles,
     loadServerTitles,
     listSavedServers,
