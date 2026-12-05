@@ -1,5 +1,14 @@
 # Title Changer — Changelog
 
+## 2.9.2 (2026-12-05)
+
+### Changed
+- **Golden "Glory" titles are no longer FX Rare** — titles whose only nameplate effect is the plain golden Glory burst (A Rare Catch, Solid Brawler, Bounty Hunter, …) go back to **Rare**, or **Very Rare** for Agaia's special ones (Agaia Online Artist, Rat's Queen, Edotensei 1vs20, …). The burst is spotted by its effect (`namePrint_Glory_PS`), so it works on every server.
+- New counts — Asura: FX Rare 54 · Very Rare 5 · Rare 395 · Common 286. Agaia: 239 · 10 · 413 · 306. Own server: 52 · 3 · 389 · 285.
+- Lists saved by 2.9.1 switch over at the next refresh (the automatic one at login does it).
+
+---
+
 ## 2.9.1 (2026-12-05)
 
 ### Fixed

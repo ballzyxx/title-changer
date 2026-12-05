@@ -1717,18 +1717,28 @@ function gradeColorFromNode(node, colors) {
     colors.set(g, '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''));
 }
 
+/** The plain golden "Glory" burst (S1UI_Nameplate.namePrint_Glory_PS / name_Glory_MI) — not counted as FX. */
+const GLORY_EFFECT_RE = /\.name(?:Print)?_Glory_(?:PS|MI)$/i;
+
+function isGloryEffect(a) {
+    if (a.particleSystem) return GLORY_EFFECT_RE.test(String(a.particleSystem));
+    return GLORY_EFFECT_RE.test(String(a.materialInstanceConstant || ''));
+}
+
 function effectGradeFromNode(node, grades) {
     const a = node && node.attributes;
     if (!a) return;
     const g = Number(a.grade);
     if (!Number.isFinite(g)) return;
     if (!a.particleSystem && !a.materialInstanceConstant && !a.additionalParticleSystem) return;
+    if (isGloryEffect(a)) return;
     grades.add(g);
 }
 
 /**
  * Title grades that get an animated nameplate effect in this client
- * (NamePlate → Resource → UserName → SpecificEffect → Effect grade=…).
+ * (NamePlate → Resource → UserName → SpecificEffect → Effect grade=…),
+ * leaving out the golden Glory burst.
  */
 async function queryTitleEffectGrades(mod) {
     const grades = new Set();
