@@ -503,7 +503,8 @@
 
     <div class="presets" id="presetsBar">
         <span class="presets-label">Rarity</span>
-        <button type="button" class="preset-btn rare active" data-rarity="Rare">Rare</button>
+        <button type="button" class="preset-btn active" data-rarity="">All</button>
+        <button type="button" class="preset-btn rare" data-rarity="Rare">Rare</button>
     </div>
 
     <div class="filters">
@@ -574,7 +575,7 @@ let state = { version: null, desiredTitle: null, favorites: [], recent: [], sort
 let favoritesSet = new Set();
 let filterTimer = null;
 let refreshBusy = false;
-let activeRarity = 'Rare';
+let activeRarity = '';
 let favoritesOnly = false;
 let sortBy = 'rarity';
 
@@ -658,8 +659,10 @@ function isWearableTitle(t) {
         return false;
     }
     const event = isEventApplyId(t.applyId) || isEventApplyId(Math.floor(Number(t.id) / 1000));
-    if (event && !isAnimatedTitle(t)) return false;
-    if (displayRarity(t) === 'Common') return false;
+    if (event && !t.realTitle && !isAnimatedTitle(t)) return false;
+    // Real titles from the client's achievement list are listed whatever their rarity;
+    // guessed rows (clients with no title list) still need to be Rare.
+    if (!t.realTitle && displayRarity(t) === 'Common') return false;
     return true;
 }
 
@@ -692,6 +695,7 @@ function titleRowScore(t) {
     const suf = Number(t.id) % 1000;
     const name = String(t.name || '');
     if (t.kind === 'title') s += 100;
+    if (t.realTitle) s += 1000;
     if (!isPlaceholderName(name)) s += 50;
     if (looksLikeDescription(name)) s -= 200;
     if (/personal title/i.test(name) || /leaderboard/i.test(name)) s -= 80;
@@ -1017,7 +1021,7 @@ function refreshPresetTabs() {
         const n = rarityCounts[rarity] || 0;
         btn.hidden = n === 0;
         btn.textContent = `${rarity} (${n})`;
-        if (n === 0 && activeRarity === rarity) activeRarity = 'Rare';
+        if (n === 0 && activeRarity === rarity) activeRarity = '';
     }
     for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
         btn.classList.toggle('active', (btn.dataset.rarity || '') === activeRarity);
@@ -1038,7 +1042,7 @@ function applyFilter(opts) {
         } else if (titlesOnly) {
             return false;
         }
-        if (displayRarity(t) !== 'Rare') return false;
+        if (activeRarity && displayRarity(t) !== activeRarity) return false;
         if (favoritesOnly && !isFavorite(t.id)) return false;
         if (!q) return true;
         return String(t.id).includes(q)

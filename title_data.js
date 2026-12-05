@@ -964,6 +964,25 @@ function upsertTitleMeta(titles, meta) {
         return { applyId: aid, stringIds: [], name: meta?.name || null };
     }
 
+    // Real titles (read from this client's own achievement list) are the truth here.
+    // A guess, a built-in Asura link or a shortcut learned on another server never
+    // re-binds them: keep the real row, or skip a link whose string is another title.
+    const realRow = titles.find((t) => t && t.realTitle && Number(t.applyId) === aid);
+    const claimedByOther = (meta.stringIds || []).map(Number)
+        .some((sid) => titles.some((t) => t && t.realTitle && t.id === sid && Number(t.applyId) !== aid));
+    if (realRow || claimedByOther) {
+        return {
+            applyId: aid,
+            stringIds: realRow ? [realRow.id] : [],
+            name: realRow ? realRow.name : (meta?.name || null),
+            rarity: realRow?.rarity,
+            color: realRow?.color,
+            category: realRow?.category,
+            discovered: realRow?.discovered,
+            source: meta.source,
+        };
+    }
+
     const ids = new Set((meta.stringIds || []).map(Number).filter((n) => Number.isFinite(n) && n > 0));
     if (!ids.size) {
         for (const sid of guessStringIdsInCache(titles, aid)) ids.add(sid);
@@ -971,6 +990,7 @@ function upsertTitleMeta(titles, meta) {
     for (const sid of resolveStringIdsForApplyId(titles, aid)) ids.add(sid);
     for (const sid of ids) {
         if (isWrongEventGuessId(sid, aid)) ids.delete(sid);
+        else if (titles.some((t) => t && t.realTitle && t.id === sid)) ids.delete(sid);
     }
 
     let name = meta.name || null;
@@ -1000,8 +1020,12 @@ function upsertTitleMeta(titles, meta) {
         ? [...ids].find((n) => !isWrongEventGuessId(n, aid)) || [...ids][0]
         : (isEventApplyId(aid) ? (known?.stringIds?.[0] ?? null) : aid * 1000 + 501);
     let row = titles.find((t) => t.applyId === aid && t.kind === 'title' && !isWrongEventGuessId(t.id, aid))
-        || (sid != null ? titles.find((t) => t.id === sid) : null)
+        || (sid != null ? titles.find((t) => t.id === sid && !t.realTitle) : null)
         || titles.find((t) => t.applyId === aid && !isWrongEventGuessId(t.id, aid));
+    if (!row && sid != null && titles.some((t) => t && t.realTitle && t.id === sid)) {
+        // Its only string is another real title in this client: nothing to bind.
+        return { applyId: aid, stringIds: [], name: meta?.name || null, source: meta.source };
+    }
 
     const payload = {
         id: row?.id ?? sid ?? (known?.stringIds?.[0] ?? aid * 1000 + 501),
@@ -1219,7 +1243,12 @@ function extractTitleApplyMap(titleRows, achievementRows) {
 
 function rebuildApplyMapFromTitles(titles) {
     const map = new Map();
-    for (const t of titles || []) {
+    // Real titles first, so an apply id's first string id is its title, not its achievement name.
+    const list = Array.isArray(titles) ? titles : [];
+    const ordered = list.some((t) => t && t.realTitle)
+        ? [...list.filter((t) => t && t.realTitle), ...list.filter((t) => !(t && t.realTitle))]
+        : list;
+    for (const t of ordered) {
         if (t.id == null || t.applyId == null) continue;
         const sid = Number(t.id);
         const aid = Number(t.applyId);
@@ -1385,6 +1414,7 @@ function enrichEntry(entry, group, gradeByStringId, titleApplyMap) {
 function applyApplyMapToTitles(titles, titleApplyMap) {
     if (!titleApplyMap || !titleApplyMap.size || !Array.isArray(titles)) return titles;
     for (const t of titles) {
+        if (t && t.realTitle) continue;
         const mapped = titleApplyMap.get(t.id);
         if (mapped == null) continue;
         t.applyId = mapped;
@@ -1509,6 +1539,96 @@ async function queryAll(mod, queryPath, listMode, deep) {
     return rows;
 }
 
+/** "@Achievement:483501", "483501" or 483501 → 483501. */
+function parseStringRefId(val) {
+    if (typeof val === 'number') return Number.isFinite(val) && val > 0 ? val : null;
+    const m = String(val ?? '').trim().match(/^(?:@[A-Za-z_]+:)?(\d+)$/);
+    if (!m) return null;
+    const n = Number(m[1]);
+    return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/** String ids of every <TitleReward title="…"> under one Achievement (RewardList/TitleReward). */
+function titleRewardStringIds(achievement) {
+    const ids = [];
+    const walk = (node, depth) => {
+        if (!node || depth > 4) return;
+        for (const child of node.children || []) {
+            if (child && child.name === 'TitleReward') {
+                const sid = parseStringRefId(child.attributes && child.attributes.title);
+                if (sid) ids.push(sid);
+            }
+            walk(child, depth + 1);
+        }
+    };
+    walk(achievement, 0);
+    return ids;
+}
+
+/**
+ * The client's real title list (100.02-style DataCenters): every Achievement
+ * whose RewardList has a TitleReward. The packet apply id is the achievement id,
+ * and the name is the TitleReward string, which is often not the achievement's
+ * own name (achievement "Marred a Myriad" gives the title "Monster Hunter").
+ * Returns { rewards: [{ applyId, stringId, active }], achievementIds: Set }.
+ */
+async function queryAchievementTitleRewards(mod) {
+    const achievements = new Map();
+    const add = (entry) => {
+        if (!entry || (entry.name !== undefined && entry.name !== 'Achievement')) return;
+        const id = Number(entry.attributes && entry.attributes.id);
+        if (Number.isFinite(id) && id > 0 && !achievements.has(id)) achievements.set(id, entry);
+    };
+    // The client splits AchievementList into several sheets; read them all.
+    for (const sheet of await queryAll(mod, '/AchievementList/', true, true)) {
+        for (const child of sheet?.children || []) add(child);
+    }
+    if (!achievements.size) {
+        for (const entry of await queryAll(mod, '/AchievementList/Achievement/', true, true)) add(entry);
+    }
+    const rewards = [];
+    for (const [applyId, entry] of achievements) {
+        const flag = entry.attributes && entry.attributes.active;
+        const active = !(flag === false || String(flag).toLowerCase() === 'false');
+        for (const stringId of titleRewardStringIds(entry)) rewards.push({ applyId, stringId, active });
+    }
+    return { rewards, achievementIds: new Set(achievements.keys()) };
+}
+
+/**
+ * Mark the rows that are real titles (TitleReward strings) and stop guessing for
+ * achievements the client describes. A guessed "title" row for an achievement in
+ * this client that is not its TitleReward string (its name, a counter, …) is
+ * the achievement's own text, so it is no longer listed as a title. Event and FX
+ * plates keep the old rules. Returns how many real titles were found.
+ */
+function applyRealTitles(titles, realByStringId, achievementIds) {
+    if (!Array.isArray(titles) || !realByStringId || !realByStringId.size) return 0;
+    const realApplyIds = new Set([...realByStringId.values()].map((r) => Number(r.applyId)));
+    let count = 0;
+    for (const t of titles) {
+        const real = realByStringId.get(Number(t.id));
+        if (real) {
+            t.kind = 'title';
+            t.applyId = real.applyId;
+            t.realTitle = true;
+            if (real.active === false) t.inactive = true;
+            else delete t.inactive;
+            count++;
+            continue;
+        }
+        if (t.realTitle) delete t.realTitle;
+        if (t.inactive) delete t.inactive;
+        if (t.kind !== 'title') continue;
+        const aid = Number(t.applyId);
+        if (realApplyIds.has(aid)) { t.kind = 'achievement'; continue; }
+        if (!achievementIds || !achievementIds.has(aid)) continue;
+        if (isEventApplyId(aid) || isAsuraOnlyApplyId(aid) || ANIMATED_APPLY_SEED.has(aid)) continue;
+        t.kind = 'achievement';
+    }
+    return count;
+}
+
 async function queryTitleDataRows(mod, applyIds) {
     const attempts = [];
     const byId = new Map();
@@ -1618,7 +1738,7 @@ function applyTitleDataIndexToTitles(titles, ids, stringMap) {
     if (!Array.isArray(titles) || !ids || !ids.size) return false;
     let changed = false;
     for (const t of titles) {
-        if (!t || t.kind !== 'title') continue;
+        if (!t || t.kind !== 'title' || t.realTitle) continue;
         const mapped = (stringMap && (stringMap.get(Number(t.id)) || stringMap.get(Number(t.applyId)))) || null;
         let applyId = Number(t.applyId);
         if (mapped && ids.has(mapped) && mapped !== applyId) {
@@ -1869,6 +1989,21 @@ async function fetchTitlesFromDataCenter(mod) {
     }
     const { rows: titleRows } = await queryTitleDataRows(mod, [...applyGuesses]);
     const titleApplyMap = extractTitleApplyMap(titleRows, achievements);
+
+    // Real titles from AchievementList → RewardList → TitleReward (only those with text here).
+    // Clients with a TitleData sheet (newer patches) keep using TitleData's own apply ids.
+    let achievementTitles = { rewards: [], achievementIds: new Set() };
+    if (!titleRows.length) {
+        try { achievementTitles = await queryAchievementTitleRewards(mod); } catch (_) {}
+    }
+    const rawIds = new Set(raw.map((t) => t.id));
+    const realByStringId = new Map();
+    for (const r of achievementTitles.rewards) {
+        if (!rawIds.has(r.stringId) || realByStringId.has(r.stringId)) continue;
+        realByStringId.set(r.stringId, r);
+        titleApplyMap.set(r.applyId, r.applyId);
+        titleApplyMap.set(r.stringId, r.applyId);
+    }
     setApplyMap(titleApplyMap);
     const titleIndex = {
         ids: titleIdSetFromRows(titleRows),
@@ -1886,9 +2021,11 @@ async function fetchTitlesFromDataCenter(mod) {
         bindApplyIdInCache(enriched, aid, [...collectStringRefsFromTitleEntry(entry)], null);
     }
     rememberAsuraClientDump(dumpHasAsuraClientStrings(raw) || titlesContainAsuraCustoms(enriched));
-    if (asuraCustomsEnabled(enriched)) bindKnownEventTitles(enriched);
+    // The built-in Asura links are only a stand-in for clients with no title list.
+    if (!realByStringId.size && asuraCustomsEnabled(enriched)) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
+    const realTitleCount = applyRealTitles(enriched, realByStringId, achievementTitles.achievementIds);
     let extraAnimated = [];
     try { extraAnimated = await discoverAnimatedApplyIds(mod, enriched); } catch (_) {}
     markAnimatedTitles(enriched, extraAnimated);
@@ -1898,6 +2035,7 @@ async function fetchTitlesFromDataCenter(mod) {
     try { saveTitlesServerMeta(server); } catch (_) {}
     enriched.server = server;
     enriched.client = client;
+    enriched.realTitleCount = realTitleCount;
     return enriched;
 }
 
@@ -2106,4 +2244,8 @@ module.exports = {
     saveTitlesToFile,
     enrichAll,
     fetchTitlesFromDataCenter,
+    parseStringRefId,
+    titleRewardStringIds,
+    queryAchievementTitleRewards,
+    applyRealTitles,
 };

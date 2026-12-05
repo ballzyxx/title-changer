@@ -1,5 +1,21 @@
 # Title Changer — Changelog
 
+## 2.8.0 (2026-12-05)
+
+### Changed
+- **Real titles from the client** — Refresh (and the automatic one at login) reads the client's own title list: every achievement in `AchievementList` with a `TitleReward`. The apply id is the achievement id and the name is the title's own string, so achievement "Marred a Myriad" now lists as its title "Monster Hunter". Your own server's client: 729 titles (was 29). Asura's client: 740.
+- **All titles by default** — the window opens on a new **All** tab with every real title; the **Rare** tab still lists only FX plates. Event-range titles that the client really has are listed too.
+- **Refresh message** — says how many titles were loaded and from which server and client.
+
+### Fixed
+- **Wrong ids and names** — achievement names, counters and other texts are no longer listed as titles next to the real one, and a title whose string id doesn't match its achievement id gets the right apply id.
+- **Asura custom plates** — 99300–99324 now use the names in Asura's own client. 11 of the old built-in names were shifted (e.g. 99301 is "Wonder of Winter", 99304 "Absolute Destruction", 99311 "Conqueror of the Abyss").
+- **Startup** — a shortcut learned on another server, the built-in Asura table or an old TitleData index no longer re-binds a real title's id or name.
+
+Clients with no achievement title list (or with a TitleData sheet) work exactly as in 2.7.18.
+
+---
+
 ## 2.7.18 (2026-12-03)
 
 ### Fixed

@@ -263,7 +263,8 @@ module.exports = function TitleChanger(mod) {
     }
 
     function titleNameFor(applyId) {
-        const hit = titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.kind === 'title' && t.name)
+        const hit = titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.realTitle && t.name)
+            || titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.kind === 'title' && t.name)
             || titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.name);
         return hit?.name || null;
     }
@@ -490,6 +491,8 @@ module.exports = function TitleChanger(mod) {
     function stringIdForApplyId(applyId) {
         const aid = Number(applyId);
         if (!Number.isFinite(aid)) return null;
+        const real = titlesCache.find((t) => t.applyId === aid && t.realTitle);
+        if (real) return real.id;
         const map = titleData.getApplyMap();
         if (map) {
             for (const [sid, mapped] of map) {
@@ -1083,9 +1086,11 @@ module.exports = function TitleChanger(mod) {
             const serverName = updated.server && updated.server.name && updated.server.name !== 'unknown'
                 ? updated.server.name
                 : null;
-            const msg = serverName
-                ? `Loaded titles from ${serverName} (${where}). List shows Rare only.`
-                : `Loaded titles from ${where}. List shows Rare only.`;
+            const from = serverName ? `${serverName} (${where})` : where;
+            const real = Number(updated.realTitleCount) || 0;
+            const msg = real
+                ? `Loaded ${real.toLocaleString()} titles from ${from}.`
+                : `Loaded titles from ${from}. This client has no title list, so titles are guessed (Rare plates only).`;
             if (source !== 'ui' && source !== 'auto') log(msg);
             if (source === 'auto') log(msg);
             return { ok: true, count: updated.length, message: msg, server: updated.server, client };
