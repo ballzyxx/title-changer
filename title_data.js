@@ -317,15 +317,32 @@ function isGoldTitle(t) {
     return hex === '#fde047' || hex === '#fbbf24' || hex === '#fb923c';
 }
 
+/** Window tiers, best first. Colours are the same on every server. */
+const RARITY_TIERS = ['FX Rare', 'Very Rare', 'Rare', 'Common'];
+const TIER_COLOR = { 'FX Rare': 'purple', 'Very Rare': 'red', 'Rare': 'orange', 'Common': 'white' };
+
+/**
+ * Achievement grade → tier. The client colours titles by grade (NamePlate → FontColor →
+ * AchievementTitle): 0–1 white, 2–4 yellow/orange, 11 and up are one-off titles with a
+ * colour of their own (battleground champions, raid and event titles, custom titles).
+ */
+function rarityForGrade(grade) {
+    if (grade === null || grade === undefined || grade === '') return null;
+    const g = Number(grade);
+    if (!Number.isFinite(g)) return null;
+    if (g >= 5) return 'Very Rare';
+    if (g >= 2) return 'Rare';
+    return 'Common';
+}
+
 function displayRarity(t, titles) {
-    if (isAnimatedTitle(t, titles)) return 'Rare';
+    if (isAnimatedTitle(t, titles)) return 'FX Rare';
+    if (t && t.realTitle) return rarityForGrade(t.grade) || 'Common';
     return 'Common';
 }
 
 function displayColor(t, titles) {
-    if (displayRarity(t, titles) === 'Rare') return 'red';
-    if (isGoldTitle(t)) return t.color === 'orange' ? 'gold' : (t.color || 'gold');
-    return t.color || 'white';
+    return TIER_COLOR[displayRarity(t, titles)] || 'white';
 }
 
 function displayHex(t, titles) {
@@ -1455,24 +1472,21 @@ function loadTitlesFromFile() {
     }
 }
 
-function sleepSync(ms) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) { /* Windows file locks need a brief pause */ }
+// --- One saved title list per server (servers/<server key>.json) ---
+const SERVERS_DIR = path.join(__dirname, 'servers');
+
+function serverFileName(serverKey) {
+    const safe = String(serverKey || '').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[._]+/, '').slice(0, 80);
+    return safe ? `${safe}.json` : null;
 }
 
-function isRetryableFsError(err) {
-    const code = err && err.code;
-    return code === 'UNKNOWN' || code === 'EBUSY' || code === 'EPERM' || code === 'EACCES';
-}
-
-function saveTitlesToFile(titles) {
-    const payload = JSON.stringify(titles);
-    const tmp = `${TITLES_PATH}.tmp`;
+function writeFileRetry(file, payload) {
+    const tmp = `${file}.tmp`;
     let lastErr = null;
     for (let attempt = 0; attempt < 8; attempt++) {
         try {
             fs.writeFileSync(tmp, payload);
-            fs.copyFileSync(tmp, TITLES_PATH);
+            fs.copyFileSync(tmp, file);
             try { fs.unlinkSync(tmp); } catch (_) {}
             return;
         } catch (err) {
@@ -1486,6 +1500,79 @@ function saveTitlesToFile(titles) {
     }
     try { fs.unlinkSync(tmp); } catch (_) {}
     throw lastErr;
+}
+
+let savedServersCache = null;
+
+/** Remember this server's titles so switching servers shows the right list at once. */
+function saveServerTitles(server, client, titles, realTitleCount) {
+    if (!server || !server.key || server.name === 'unknown' || !Array.isArray(titles) || !titles.length) return false;
+    const name = serverFileName(server.key);
+    if (!name) return false;
+    fs.mkdirSync(SERVERS_DIR, { recursive: true });
+    const payload = {
+        server: { id: server.id, name: server.name, key: server.key },
+        client: client ? { name: client.name, root: client.root, dataCenterFile: client.dataCenterFile } : null,
+        savedAt: Date.now(),
+        realTitleCount: Number(realTitleCount) || 0,
+        titles: titles.slice(),
+    };
+    writeFileRetry(path.join(SERVERS_DIR, name), JSON.stringify(payload));
+    savedServersCache = null;
+    return true;
+}
+
+/** { server, client, savedAt, realTitleCount, titles } or null. */
+function loadServerTitles(serverKey) {
+    const name = serverFileName(serverKey);
+    if (!name) return null;
+    try {
+        const file = path.join(SERVERS_DIR, name);
+        if (!fs.existsSync(file)) return null;
+        const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+        if (!parsed || !Array.isArray(parsed.titles) || !parsed.titles.length) return null;
+        return parsed;
+    } catch (_) {
+        return null;
+    }
+}
+
+/** Servers with a saved list: [{ key, id, name, savedAt, realTitleCount }]. */
+function listSavedServers() {
+    if (savedServersCache) return savedServersCache.slice();
+    const out = [];
+    let files = [];
+    try { files = fs.readdirSync(SERVERS_DIR).filter((f) => f.endsWith('.json')); } catch (_) { return out; }
+    for (const f of files) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(path.join(SERVERS_DIR, f), 'utf8'));
+            const sv = parsed && parsed.server;
+            if (!sv || !sv.key) continue;
+            out.push({ key: sv.key, id: sv.id, name: sv.name, savedAt: parsed.savedAt || 0, realTitleCount: parsed.realTitleCount || 0 });
+        } catch (_) {}
+    }
+    savedServersCache = out.sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0));
+    return savedServersCache.slice();
+}
+
+/** Forget every saved server list (factory reset). */
+function clearSavedServers() {
+    savedServersCache = null;
+    try { fs.rmSync(SERVERS_DIR, { recursive: true, force: true }); } catch (_) {}
+}
+
+function sleepSync(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { /* Windows file locks need a brief pause */ }
+}
+
+function isRetryableFsError(err) {
+    const code = err && err.code;
+    return code === 'UNKNOWN' || code === 'EBUSY' || code === 'EPERM' || code === 'EACCES';
+}
+
+function saveTitlesToFile(titles) {
+    writeFileRetry(TITLES_PATH, JSON.stringify(titles));
 }
 
 function extractGradeMap(achievements) {
@@ -1590,9 +1677,41 @@ async function queryAchievementTitleRewards(mod) {
     for (const [applyId, entry] of achievements) {
         const flag = entry.attributes && entry.attributes.active;
         const active = !(flag === false || String(flag).toLowerCase() === 'false');
-        for (const stringId of titleRewardStringIds(entry)) rewards.push({ applyId, stringId, active });
+        const g = Number(entry.attributes && entry.attributes.grade);
+        const grade = Number.isFinite(g) ? g : null;
+        for (const stringId of titleRewardStringIds(entry)) rewards.push({ applyId, stringId, active, grade });
     }
     return { rewards, achievementIds: new Set(achievements.keys()) };
+}
+
+function gradeColorFromNode(node, colors) {
+    const a = node && node.attributes;
+    if (!a) return;
+    const g = Number(a.grade);
+    const rgb = [a.red, a.green, a.blue].map(Number);
+    if (!Number.isFinite(g) || !rgb.every(Number.isFinite) || colors.has(g)) return;
+    colors.set(g, '#' + rgb.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join(''));
+}
+
+/** Title text colour per achievement grade, as this client draws it on nameplates. */
+async function queryTitleGradeColors(mod) {
+    const colors = new Map();
+    for (const row of await queryAll(mod, '/NamePlate/FontColor/AchievementTitle/Title/', true, false)) {
+        gradeColorFromNode(row, colors);
+    }
+    if (colors.size) return colors;
+    const walk = (node, depth) => {
+        if (!node || depth > 6) return;
+        for (const child of node.children || []) {
+            if (child && child.name === 'AchievementTitle') {
+                for (const t of child.children || []) gradeColorFromNode(t, colors);
+            } else {
+                walk(child, depth + 1);
+            }
+        }
+    };
+    for (const sheet of await queryAll(mod, '/NamePlate/', true, true)) walk(sheet, 0);
+    return colors;
 }
 
 /**
@@ -1602,7 +1721,7 @@ async function queryAchievementTitleRewards(mod) {
  * the achievement's own text, so it is no longer listed as a title. Event and FX
  * plates keep the old rules. Returns how many real titles were found.
  */
-function applyRealTitles(titles, realByStringId, achievementIds) {
+function applyRealTitles(titles, realByStringId, achievementIds, gradeColors) {
     if (!Array.isArray(titles) || !realByStringId || !realByStringId.size) return 0;
     const realApplyIds = new Set([...realByStringId.values()].map((r) => Number(r.applyId)));
     let count = 0;
@@ -1614,10 +1733,17 @@ function applyRealTitles(titles, realByStringId, achievementIds) {
             t.realTitle = true;
             if (real.active === false) t.inactive = true;
             else delete t.inactive;
+            if (real.grade != null) t.grade = real.grade;
+            else delete t.grade;
+            const gameHex = real.grade != null && gradeColors ? gradeColors.get(real.grade) : null;
+            if (gameHex) t.gameHex = gameHex;
+            else delete t.gameHex;
             count++;
             continue;
         }
         if (t.realTitle) delete t.realTitle;
+        if (t.grade !== undefined) delete t.grade;
+        if (t.gameHex !== undefined) delete t.gameHex;
         if (t.inactive) delete t.inactive;
         if (t.kind !== 'title') continue;
         const aid = Number(t.applyId);
@@ -1993,8 +2119,12 @@ async function fetchTitlesFromDataCenter(mod) {
     // Real titles from AchievementList → RewardList → TitleReward (only those with text here).
     // Clients with a TitleData sheet (newer patches) keep using TitleData's own apply ids.
     let achievementTitles = { rewards: [], achievementIds: new Set() };
+    let gradeColors = new Map();
     if (!titleRows.length) {
         try { achievementTitles = await queryAchievementTitleRewards(mod); } catch (_) {}
+        if (achievementTitles.rewards.length) {
+            try { gradeColors = await queryTitleGradeColors(mod); } catch (_) {}
+        }
     }
     const rawIds = new Set(raw.map((t) => t.id));
     const realByStringId = new Map();
@@ -2025,7 +2155,7 @@ async function fetchTitlesFromDataCenter(mod) {
     if (!realByStringId.size && asuraCustomsEnabled(enriched)) bindKnownEventTitles(enriched);
     stripEmptyTitles(enriched);
     applyTitleDataIndexToTitles(enriched, titleIndex.ids, titleApplyMap);
-    const realTitleCount = applyRealTitles(enriched, realByStringId, achievementTitles.achievementIds);
+    const realTitleCount = applyRealTitles(enriched, realByStringId, achievementTitles.achievementIds, gradeColors);
     let extraAnimated = [];
     try { extraAnimated = await discoverAnimatedApplyIds(mod, enriched); } catch (_) {}
     markAnimatedTitles(enriched, extraAnimated);
@@ -2033,6 +2163,7 @@ async function fetchTitlesFromDataCenter(mod) {
     setApplyMap(rebuildApplyMapFromTitles(enriched));
     try { saveTitlesToFile(enriched); } catch (_) {}
     try { saveTitlesServerMeta(server); } catch (_) {}
+    try { saveServerTitles(server, client, enriched, realTitleCount); } catch (_) {}
     enriched.server = server;
     enriched.client = client;
     enriched.realTitleCount = realTitleCount;
@@ -2232,6 +2363,14 @@ module.exports = {
     displayRarity,
     displayColor,
     displayHex,
+    RARITY_TIERS,
+    TIER_COLOR,
+    rarityForGrade,
+    queryTitleGradeColors,
+    saveServerTitles,
+    loadServerTitles,
+    listSavedServers,
+    clearSavedServers,
     markAnimatedTitles,
     discoverAnimatedApplyIds,
     discoverTitleDataIndex,

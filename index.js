@@ -17,7 +17,6 @@ const titleData = require('./title_data');
 const { createTitleSync } = require('./title_sync');
 
 const MOD_VERSION = require('./module.json').version;
-const RECENT_MAX = 3;
 
 let electronMod = null;
 
@@ -46,7 +45,6 @@ module.exports = function TitleChanger(mod) {
         online: true,
         syncServer: null,
         favorites: [],
-        recent: [],
         perCharacter: {},
         sortBy: 'id',
     };
@@ -60,18 +58,20 @@ module.exports = function TitleChanger(mod) {
         .map((id) => Number(id))
         .filter((id) => Number.isFinite(id) && id > 0);
 
-    if (!Array.isArray(cfg.recent)) cfg.recent = [];
-    cfg.recent = cfg.recent
-        .filter((e) => e && Number.isFinite(Number(e.id)))
-        .slice(0, RECENT_MAX);
+    // Recents were removed in 2.9.0.
+    delete cfg.recent;
 
     if (!cfg.perCharacter || typeof cfg.perCharacter !== 'object') cfg.perCharacter = {};
+    for (const p of Object.values(cfg.perCharacter)) {
+        if (p && typeof p === 'object') delete p.recent;
+    }
     if (typeof cfg.sortBy !== 'string') cfg.sortBy = 'id';
 
     function wipeLocalCaches() {
         for (const name of LOCAL_CACHE_FILES) {
             try { fs.unlinkSync(path.join(__dirname, name)); } catch (_) {}
         }
+        if (typeof titleData.clearSavedServers === 'function') titleData.clearSavedServers();
     }
 
     function applyFactorySettings() {
@@ -84,7 +84,6 @@ module.exports = function TitleChanger(mod) {
             online: true,
             syncServer: null,
             favorites: [],
-            recent: [],
             perCharacter: {},
             sortBy: 'id',
         };
@@ -126,6 +125,11 @@ module.exports = function TitleChanger(mod) {
         titleData.markAnimatedTitles(titlesCache);
         try { titleData.saveTitlesToFile(titlesCache); } catch (_) {}
     }
+    // Which server the loaded list came from (titles-server.json is written with titles.json).
+    let shownServer = (() => {
+        const meta = typeof titleData.loadTitlesServerMeta === 'function' ? titleData.loadTitlesServerMeta() : null;
+        return meta && meta.serverKey ? { key: meta.serverKey, name: meta.serverName || meta.serverKey } : null;
+    })();
     let learnedApply = titleData.loadLearnedApply();
     let refreshInFlight = false;
     const pendingLearn = new Set();
@@ -152,7 +156,6 @@ module.exports = function TitleChanger(mod) {
         return {
             desiredTitle,
             favorites: cfg.favorites.slice(),
-            recent: cfg.recent.slice(),
         };
     }
 
@@ -164,9 +167,6 @@ module.exports = function TitleChanger(mod) {
         cfg.desiredTitle = desiredTitle;
         cfg.favorites = Array.isArray(p.favorites)
             ? p.favorites.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)
-            : [];
-        cfg.recent = Array.isArray(p.recent)
-            ? p.recent.filter((e) => e && Number.isFinite(Number(e.id))).slice(0, RECENT_MAX)
             : [];
     }
 
@@ -181,21 +181,8 @@ module.exports = function TitleChanger(mod) {
         } else if (Object.keys(cfg.perCharacter).length === 0) {
             cfg.perCharacter[name] = snapshotProfile();
         } else {
-            restoreProfile({ desiredTitle: null, favorites: [], recent: [] });
+            restoreProfile({ desiredTitle: null, favorites: [] });
             cfg.perCharacter[name] = snapshotProfile();
-        }
-        save();
-        broadcastUiState();
-    }
-
-    function pushRecent(stringId, applyId) {
-        const id = Number(stringId);
-        const aid = Number(applyId);
-        if (!Number.isFinite(id) || id <= 0) return;
-        const entry = { id, applyId: Number.isFinite(aid) ? aid : null };
-        cfg.recent = [entry, ...cfg.recent.filter((r) => r.id !== id)].slice(0, RECENT_MAX);
-        if (currentCharacterName) {
-            cfg.perCharacter[currentCharacterName] = snapshotProfile();
         }
         save();
         broadcastUiState();
@@ -354,7 +341,6 @@ module.exports = function TitleChanger(mod) {
         if (title != null && title !== 0) {
             scheduleLearnApplyId(title, 'Auto-discovered');
         }
-        scheduleBroadcastUiState();
     }
 
     function scheduleBroadcastUiState() {
@@ -537,18 +523,12 @@ module.exports = function TitleChanger(mod) {
         desiredTitle = applyId;
         save();
         refreshGameId();
-        const stringId = stringIdForApplyId(applyId);
-        pushRecent(stringId, applyId);
         if (myGameId) applyTitleInstant();
         broadcastUiState();
         if (titleSync) titleSync.broadcastTitle();
 
         learnApplyId(applyId).then((entry) => {
             if (!entry) return;
-            const sid = entry.stringIds?.[0] || stringIdForApplyId(applyId);
-            if (sid && sid !== applyId) {
-                pushRecent(sid, applyId);
-            }
             if (source === 'ui' && entry.name) {
                 log(`Copied ${entry.name} from ${hit.name} (apply id ${applyId}).`);
             }
@@ -656,7 +636,6 @@ module.exports = function TitleChanger(mod) {
         desiredTitle = applyId;
         save();
         refreshGameId();
-        pushRecent(rawId, applyId);
 
         if (!myGameId) {
             log(`Title saved (apply id ${applyId}) — enter game/world first, then pick again if it does not show.`);
@@ -1008,13 +987,15 @@ module.exports = function TitleChanger(mod) {
             version: MOD_VERSION,
             desiredTitle,
             favorites: cfg.favorites.slice(),
-            recent: cfg.recent.slice(),
             sortBy: cfg.sortBy,
             characterName: currentCharacterName,
             serverKey: (titleData.getActiveServer() || titleData.getConnectedServer(mod) || {}).key || null,
             syncStatus: currentSyncStatus,
             online: cfg.online !== false,
-            nearbyPlayers: getNearbyPlayersList(),
+            listServer: shownServer,
+            savedServers: typeof titleData.listSavedServers === 'function'
+                ? titleData.listSavedServers().map((sv) => ({ key: sv.key, name: sv.name, savedAt: sv.savedAt }))
+                : [],
         };
     }
 
@@ -1068,6 +1049,9 @@ module.exports = function TitleChanger(mod) {
         try {
             const updated = await titleData.fetchTitlesFromDataCenter(mod);
             titlesCache = updated;
+            if (updated.server && updated.server.key && updated.server.name !== 'unknown') {
+                shownServer = { key: updated.server.key, name: updated.server.name };
+            }
             titleData.setApplyMap(titleData.rebuildApplyMapFromTitles(updated));
             if (desiredTitle != null) {
                 const fixed = titleData.normalizeStoredApplyId(desiredTitle);
@@ -1345,11 +1329,6 @@ module.exports = function TitleChanger(mod) {
             log(`Imported ${count} favorite(s) (${mode}).`);
         };
 
-        const onCopyNearby = (_evt, payload) => {
-            const id = payload && (payload.gameId ?? payload.name);
-            copyTitleFromPlayer(id, 'ui');
-        };
-
         ipcMain.on('tc-request-state', onRequestState);
         ipcMain.on('tc-request-titles', onRequestTitles);
         ipcMain.on('tc-refresh', onRefresh);
@@ -1362,7 +1341,6 @@ module.exports = function TitleChanger(mod) {
         ipcMain.on('tc-sync-test', onSyncTest);
         ipcMain.on('tc-export-favorites', onExportFavorites);
         ipcMain.on('tc-import-favorites', onImportFavorites);
-        ipcMain.on('tc-copy-nearby', onCopyNearby);
 
         uiWindow.on('resize', schedulePersistUiGeometry);
         uiWindow.on('move', schedulePersistUiGeometry);
@@ -1389,7 +1367,6 @@ module.exports = function TitleChanger(mod) {
             ipcMain.removeListener('tc-sync-test', onSyncTest);
             ipcMain.removeListener('tc-export-favorites', onExportFavorites);
             ipcMain.removeListener('tc-import-favorites', onImportFavorites);
-            ipcMain.removeListener('tc-copy-nearby', onCopyNearby);
             uiGeometryReady = false;
             uiWindow = null;
         });
@@ -1454,6 +1431,7 @@ module.exports = function TitleChanger(mod) {
         autoRefreshAttempts = 0;
         const key = `${client?.root || client?.name || 'default'}|${server.key}`;
         if (autoRefreshKey === key) return;
+        showSavedServerTitles(server);
         const result = await refreshTitlesFromServer('auto');
         if (result.ok) {
             autoRefreshKey = key;
@@ -1465,6 +1443,22 @@ module.exports = function TitleChanger(mod) {
             autoRefreshPending = false;
             scheduleAutoRefresh();
         }
+    }
+
+    /** On a server switch, show that server's saved list right away; the client read that follows updates it. */
+    function showSavedServerTitles(server) {
+        if (!server || !server.key || (shownServer && shownServer.key === server.key)) return false;
+        if (typeof titleData.loadServerTitles !== 'function') return false;
+        const saved = titleData.loadServerTitles(server.key);
+        if (!saved) return false;
+        titleData.setActiveServer(server);
+        titlesCache = saved.titles;
+        titleData.hydrateTitlesCache(titlesCache);
+        try { titleData.saveTitlesToFile(titlesCache); } catch (_) {}
+        shownServer = { key: server.key, name: server.name };
+        broadcastTitles();
+        broadcastUiState();
+        return true;
     }
 
     function scheduleAutoRefresh() {

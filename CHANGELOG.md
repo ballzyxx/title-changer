@@ -1,5 +1,25 @@
 # Title Changer — Changelog
 
+## 2.9.0 (2026-12-05)
+
+### Changed
+- **New look** — the window now matches Speedster: dark panels with the orange/cyan accent, Bahnschrift font, rounded cards, pill buttons and tabs.
+- **Rarity colours** — every title is coloured by rarity, read from each title's grade in the client of the server you're on:
+  - **Common** (white): grade 0–1, the titles the game itself draws in white.
+  - **Rare** (orange): grade 2–4, the ones the game draws in yellow or orange.
+  - **Very Rare** (red): grade 11 and up, one-off titles with a colour of their own (battleground, raid, event and custom titles).
+  - **FX Rare** (purple, with a moving shine): animated titles.
+  - Tabs: All · FX Rare · Very Rare · Rare · Common. "Sort: Rarest first" sorts in that order.
+- **One title list per server** — every Refresh (and the automatic one at login) also saves that server's list in `servers/`. When you log in to a server you played before, its saved list shows at once; the client is then read again to pick up any changes.
+- The server pill in the header shows which server the list is from; hover it to see every saved server.
+
+### Removed
+- **Copy nearby** button (the `!title copy` and `!title nearby` chat commands still work).
+- **Recent** bar, and the recent list in the settings.
+- **Color** column (the name and the rarity badge already show the colour).
+
+---
+
 ## 2.8.0 (2026-12-05)
 
 ### Changed

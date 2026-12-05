@@ -5,365 +5,267 @@
 <title>Title Changer</title>
 <style>
     :root {
-        --bg: #1b1d22;
-        --panel: #24272d;
-        --border: #3a3e47;
-        --text: #e4e6eb;
-        --muted: #8a8f99;
-        --accent: #60a5fa;
-        --accent-dim: #1e3a5f;
-        --on: #4ade80;
-        --off: #ef4444;
-        --hover: #2e323a;
-        --selected: #1a3050;
+        --bg: #10131a;
+        --panel: #171c26;
+        --panel-2: #10151d;
+        --border: #2c3444;
+        --text: #e7edf6;
+        --muted: #8d97aa;
+        --accent: #ffb25a;
+        --accent-2: #7ee0ff;
+        --accent-dim: #4a3016;
+        --on: #67f0a4;
+        --off: #ff6d6d;
+        --tier-common: #f0f0f0;
+        --tier-rare: #ff9a3c;
+        --tier-vrare: #ff4d4d;
+        --tier-fx: #c084fc;
     }
     * { box-sizing: border-box; }
     html, body {
         margin: 0; padding: 0;
         height: 100%;
-        font-family: 'Segoe UI', Roboto, sans-serif;
+        font-family: Bahnschrift, 'Segoe UI', sans-serif;
         font-size: 13px;
-        background: var(--bg);
+        background:
+            radial-gradient(900px 280px at 110% -20%, rgba(255, 178, 90, 0.14), transparent 55%),
+            linear-gradient(180deg, #171b24 0%, var(--bg) 42%);
         color: var(--text);
         overflow: hidden;
     }
+    .streaks {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+        z-index: 0;
+    }
+    .streaks span {
+        position: absolute;
+        left: 0;
+        height: 1px;
+        width: 28%;
+        background: linear-gradient(90deg, transparent, rgba(126, 224, 255, 0.05) 20%, rgba(255, 178, 90, 0.75), transparent);
+        animation: streak 5.4s linear infinite;
+        opacity: 0.28;
+    }
+    .streaks span:nth-child(1) { top: 18%; animation-delay: 0s; }
+    .streaks span:nth-child(2) { top: 36%; width: 18%; animation-delay: -1.4s; animation-duration: 6.2s; }
+    .streaks span:nth-child(3) { top: 54%; width: 36%; animation-delay: -2.6s; }
+    .streaks span:nth-child(4) { top: 71%; width: 16%; animation-delay: -3.5s; animation-duration: 4.6s; }
+    .streaks span:nth-child(5) { top: 86%; width: 24%; animation-delay: -0.8s; animation-duration: 7s; }
+    body.live .streaks span { opacity: 0.5; animation-duration: 2.6s; }
+    @keyframes streak {
+        from { transform: translateX(-40%); }
+        to { transform: translateX(420%); }
+    }
     .wrap {
+        position: relative;
+        z-index: 1;
         display: flex;
         flex-direction: column;
         height: 100%;
         padding: 14px;
         gap: 10px;
     }
+    header { flex-shrink: 0; }
     h1 {
-        margin: 0;
-        font-size: 16px;
+        margin: 0 0 6px 0;
+        font-size: 18px;
+        font-weight: 600;
+        letter-spacing: 1.6px;
+        text-transform: uppercase;
         color: var(--accent);
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-shrink: 0;
     }
+    .pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .status-pill {
         display: inline-block;
         padding: 2px 10px;
-        border-radius: 12px;
+        border-radius: 999px;
         font-size: 11px;
         font-weight: 600;
+        letter-spacing: 0.6px;
+        white-space: nowrap;
     }
-    .status-pill.on  { background: rgba(74,222,128,.15); color: var(--on); border: 1px solid var(--on); }
-    .status-pill.off { background: rgba(239,68,68,.15); color: var(--off); border: 1px solid var(--off); }
-    .status-pill.sync-connected { background: rgba(74,222,128,.12); color: var(--on); border: 1px solid var(--on); }
-    .status-pill.sync-connecting { background: rgba(251,191,36,.12); color: #fbbf24; border: 1px solid #fbbf24; }
-    .status-pill.sync-off { background: rgba(239,68,68,.12); color: #fca5a5; border: 1px solid #7f1d1d; }
-    .status-pill.sync-disabled { background: rgba(138,143,153,.12); color: var(--muted); border: 1px solid var(--border); }
-    .status-pill.version-pill { background: rgba(138,143,153,.08); color: var(--muted); border: 1px solid var(--border); font-variant-numeric: tabular-nums; }
-    .header-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-    .btn-sync { padding: 2px 8px; font-size: 11px; }
-    .current {
-        background: var(--panel);
+    .status-pill.on {
+        background: rgba(103, 240, 164, 0.12);
+        color: var(--on);
+        border: 1px solid var(--on);
+        animation: livepulse 1.8s ease-in-out infinite;
+    }
+    .status-pill.off { background: rgba(255, 109, 109, 0.12); color: var(--off); border: 1px solid var(--off); }
+    .status-pill.asura { background: rgba(255, 178, 90, 0.16); color: var(--accent); border: 1px solid var(--accent); }
+    .status-pill.agaia { background: rgba(126, 224, 255, 0.14); color: var(--accent-2); border: 1px solid var(--accent-2); }
+    .status-pill.server { background: rgba(192, 132, 252, 0.12); color: #d8b4fe; border: 1px solid #a78bfa; }
+    .status-pill.unknown { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+    .status-pill.sync-connected { background: rgba(103, 240, 164, 0.10); color: var(--on); border: 1px solid var(--on); }
+    .status-pill.sync-connecting { background: rgba(255, 178, 90, 0.12); color: var(--accent); border: 1px solid var(--accent); }
+    .status-pill.sync-off { background: rgba(255, 109, 109, 0.10); color: #ffa3a3; border: 1px solid #7f2a2a; }
+    .status-pill.sync-disabled { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); }
+    .version-pill {
+        color: #1a1208;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        background: linear-gradient(90deg, var(--accent), #ffe0a8 45%, var(--accent-2));
+        background-size: 180% 100%;
+        animation: sheen 2.8s ease-in-out infinite;
+        border: none;
+    }
+    @keyframes livepulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(103, 240, 164, 0); }
+        50% { box-shadow: 0 0 12px 1px rgba(103, 240, 164, 0.45); }
+    }
+    @keyframes sheen {
+        0%, 100% { background-position: 100% 0; }
+        50% { background-position: 0 0; }
+    }
+    .card {
+        position: relative;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 36%), var(--panel);
         border: 1px solid var(--border);
-        border-radius: 6px;
-        padding: 10px 12px;
+        border-radius: 12px;
+        padding: 10px 12px 10px 14px;
+        overflow: hidden;
         flex-shrink: 0;
+        transition: border-color 0.25s;
     }
-    .current-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; margin-bottom: 4px; }
-    .current-value { font-size: 14px; word-break: break-word; }
-    .current-value.none { color: var(--muted); font-style: italic; }
-    .toolbar {
-        display: flex;
-        gap: 8px;
-        flex-shrink: 0;
-        flex-wrap: wrap;
+    .card::before {
+        content: '';
+        position: absolute;
+        left: 0; top: 0; bottom: 0;
+        width: 2px;
+        background: linear-gradient(180deg, var(--accent), var(--accent-2));
+        opacity: 0.45;
+        transition: opacity 0.25s, box-shadow 0.25s;
     }
+    .card:hover { border-color: #465066; }
+    .card:hover::before { opacity: 1; box-shadow: 0 0 12px var(--accent); }
+    .section-title {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1.4px;
+        color: var(--accent-2);
+        margin: 0 0 4px 2px;
+    }
+    .current-value { font-size: 15px; word-break: break-word; }
+    .current-value.none { color: var(--muted); font-style: italic; font-size: 13px; }
+    .current-value small { color: var(--muted); font-size: 11px; font-family: 'Segoe UI', sans-serif; }
+    .ctl-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .ctl-row + .ctl-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(44, 52, 68, 0.9); }
+    .spacer { flex: 1; }
     input[type="search"] {
         flex: 1 1 180px;
         min-width: 140px;
-        background: var(--panel);
+        background: var(--panel-2);
         border: 1px solid var(--border);
-        border-radius: 4px;
-        color: var(--text);
-        padding: 8px 10px;
-        font-size: 13px;
-        outline: none;
-    }
-    input[type="search"]:focus { border-color: var(--accent); }
-    button {
-        background: #2c2f37;
-        border: 1px solid var(--border);
-        color: var(--text);
-        border-radius: 4px;
-        padding: 8px 12px;
-        cursor: pointer;
-        font-size: 12px;
-        white-space: nowrap;
-    }
-    button.primary { background: var(--accent-dim); border-color: var(--accent); }
-    button.danger { border-color: #7f1d1d; color: #fca5a5; }
-    button:disabled { opacity: .55; cursor: wait; }
-    button:hover:not(:disabled) { filter: brightness(1.1); }
-    .filters {
-        display: flex;
-        gap: 12px;
-        align-items: center;
-        font-size: 12px;
-        color: var(--muted);
-        flex-shrink: 0;
-        flex-wrap: wrap;
-    }
-    .filters label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-    .presets {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        flex-shrink: 0;
-        align-items: center;
-    }
-    .presets-label {
-        font-size: 11px;
-        color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: .4px;
-        margin-right: 2px;
-    }
-    .preset-btn {
-        padding: 5px 10px;
-        font-size: 11px;
-        border-radius: 14px;
-    }
-    .preset-btn[hidden] { display: none !important; }
-    .preset-btn.active {
-        background: var(--accent-dim);
-        border-color: var(--accent);
-        color: var(--accent);
-    }
-    .preset-btn.common { border-color: #c5c8ce; color: #e8eaed; background: rgba(232,234,237,.06); }
-    .preset-btn.rare { border-color: #fb923c; color: #fb923c; background: rgba(251,146,60,.08); }
-    .preset-btn.very-rare { border-color: #f87171; color: #f87171; background: rgba(248,113,113,.08); }
-    .preset-btn.legendary { border-color: #fbbf24; color: #fbbf24; background: rgba(251,191,36,.08); }
-    .preset-btn.unique { border-color: #c084fc; color: #c084fc; background: rgba(192,132,252,.08); }
-    .preset-btn.special { border-color: #fde047; color: #fde047; background: rgba(253,224,71,.08); }
-    .preset-btn.common.active { background: rgba(232,234,237,.20); box-shadow: inset 0 0 0 1px #e8eaed88; }
-    .preset-btn.rare.active { background: rgba(251,146,60,.22); box-shadow: inset 0 0 0 1px #fb923c88; }
-    .preset-btn.very-rare.active { background: rgba(248,113,113,.22); box-shadow: inset 0 0 0 1px #f8717188; }
-    .preset-btn.legendary.active { background: rgba(251,191,36,.22); box-shadow: inset 0 0 0 1px #fbbf2488; }
-    .preset-btn.unique.active { background: rgba(192,132,252,.22); box-shadow: inset 0 0 0 1px #c084fc88; }
-    .preset-btn.special.active { background: rgba(253,224,71,.22); box-shadow: inset 0 0 0 1px #fde04788; }
-    .preset-btn.discovered { border-color: #38bdf8; color: #38bdf8; background: rgba(56,189,248,.08); }
-    .preset-btn.event { border-color: #4ade80; color: #4ade80; background: rgba(74,222,128,.08); }
-    .preset-btn.achievement { border-color: #a78bfa; color: #a78bfa; background: rgba(167,139,250,.08); }
-    .preset-btn.animated { border-color: #fb7185; color: #fb7185; background: rgba(251,113,133,.10); }
-    .preset-btn.discovered.active { background: rgba(56,189,248,.22); box-shadow: inset 0 0 0 1px #38bdf888; }
-    .preset-btn.event.active { background: rgba(74,222,128,.22); box-shadow: inset 0 0 0 1px #4ade8088; }
-    .preset-btn.achievement.active { background: rgba(167,139,250,.22); box-shadow: inset 0 0 0 1px #a78bfa88; }
-    .preset-btn.animated.active { background: rgba(251,113,133,.24); box-shadow: inset 0 0 0 1px #fb718588; color: #fda4af; }
-    .cat-tag {
-        display: inline-block;
-        margin-left: 6px;
-        padding: 1px 6px;
-        font-size: 10px;
         border-radius: 8px;
-        border: 1px solid rgba(255,255,255,.15);
-        color: var(--muted);
-        vertical-align: middle;
-    }
-    .cat-tag.discovered { border-color: #38bdf866; color: #38bdf8; }
-    .cat-tag.event { border-color: #4ade8066; color: #4ade80; }
-    .btn-fav {
-        border-color: #854d0e;
-        color: #fde047;
-    }
-    .btn-fav.active {
-        background: rgba(253,224,71,.15);
-        border-color: #fde047;
-        color: #fde047;
-    }
-    .recent-bar {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
-        align-items: center;
-        flex-shrink: 0;
-    }
-    .recent-label {
-        font-size: 11px;
-        color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: .4px;
-    }
-    .recent-chip {
-        padding: 4px 10px;
-        font-size: 11px;
-        border-radius: 12px;
-        max-width: 180px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .recent-chip.active {
-        border-color: var(--accent);
-        background: var(--accent-dim);
-    }
-    .dropdown-wrap {
-        position: relative;
-        display: inline-flex;
-    }
-    .dropdown-menu {
-        display: none;
-        position: absolute;
-        top: calc(100% + 4px);
-        left: 0;
-        z-index: 50;
-        min-width: 260px;
-        max-width: 320px;
-        max-height: 220px;
-        overflow-y: auto;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        box-shadow: 0 8px 24px rgba(0,0,0,.35);
-        padding: 4px;
-    }
-    .dropdown-menu.open { display: block; }
-    .dropdown-empty {
-        padding: 10px 12px;
-        font-size: 12px;
-        color: var(--muted);
-        font-style: italic;
-    }
-    .dropdown-item {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        width: 100%;
-        padding: 8px 10px;
-        border: none;
-        border-radius: 4px;
-        background: transparent;
         color: var(--text);
+        padding: 7px 10px;
+        font-family: inherit;
         font-size: 12px;
-        text-align: left;
-        cursor: pointer;
+        outline: none;
+        transition: border-color 0.2s, box-shadow 0.2s;
     }
-    .dropdown-item:hover { background: rgba(255,255,255,.06); }
-    .dropdown-item-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        flex: 1;
-        min-width: 0;
-    }
-    .dropdown-item-title {
-        flex-shrink: 0;
-        font-size: 11px;
-        color: var(--muted);
-        max-width: 120px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-    }
-    .sort-select {
-        background: var(--panel);
+    input[type="search"]:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 178, 90, 0.15); }
+    select {
+        background: var(--panel-2);
         border: 1px solid var(--border);
-        border-radius: 4px;
         color: var(--text);
+        border-radius: 8px;
         padding: 6px 8px;
         font-size: 12px;
+        font-family: inherit;
     }
-    .copy-btn {
-        background: none;
-        border: none;
-        padding: 0;
-        cursor: pointer;
-        font-size: 13px;
-        opacity: .55;
-        width: 24px;
-        height: 24px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-    .copy-btn:hover { opacity: 1; filter: none; }
-    .import-overlay {
-        display: none;
-        position: fixed;
-        inset: 0;
-        background: rgba(0,0,0,.55);
-        z-index: 100;
-        align-items: center;
-        justify-content: center;
-        padding: 20px;
-    }
-    .import-overlay.open { display: flex; }
-    .import-dialog {
-        background: var(--panel);
+    select:focus { outline: none; border-color: var(--accent-2); }
+    button {
+        background: var(--panel-2);
         border: 1px solid var(--border);
-        border-radius: 8px;
-        padding: 16px;
-        width: 100%;
-        max-width: 420px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-    }
-    .import-dialog h2 { margin: 0; font-size: 14px; color: var(--accent); }
-    .import-dialog textarea {
-        width: 100%;
-        min-height: 100px;
-        background: var(--bg);
-        border: 1px solid var(--border);
-        border-radius: 4px;
         color: var(--text);
-        padding: 8px;
-        font-family: Consolas, monospace;
-        font-size: 11px;
-        resize: vertical;
+        padding: 6px 12px;
+        border-radius: 8px;
+        font-family: inherit;
+        font-size: 12px;
+        letter-spacing: 0.3px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 0.2s, border-color 0.2s, transform 0.15s;
     }
-    .import-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
-    .meta {
-        font-size: 11px;
-        color: var(--muted);
-        flex-shrink: 0;
+    button:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent); transform: translateY(-1px); }
+    button:disabled { opacity: .55; cursor: wait; }
+    button.primary {
+        background: linear-gradient(90deg, #5a3a16, #1d4454);
+        border-color: var(--accent);
+        color: #fff;
     }
-    .meta.warn { color: #fca5a5; }
+    button.primary:hover:not(:disabled) { background: var(--accent); color: #1a1208; }
+    button.danger { border-color: #7f2a2a; color: #ffa3a3; }
+    button.danger:hover:not(:disabled) { background: rgba(255, 109, 109, 0.16); border-color: var(--off); }
+    button.small { padding: 2px 9px; font-size: 11px; border-radius: 999px; }
+    .btn-fav { border-color: #6b5313; color: #fde68a; }
+    .btn-fav.active { background: rgba(253, 224, 71, 0.15); border-color: #fde047; color: #fde047; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .tab {
+        padding: 4px 11px;
+        font-size: 11px;
+        border-radius: 999px;
+        letter-spacing: 0.4px;
+    }
+    .tab[hidden] { display: none !important; }
+    .tab.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+    .tab.common { border-color: #9ca3af; color: var(--tier-common); }
+    .tab.rare { border-color: var(--tier-rare); color: var(--tier-rare); }
+    .tab.vrare { border-color: var(--tier-vrare); color: var(--tier-vrare); }
+    .tab.fx {
+        border-color: var(--tier-fx);
+        color: var(--tier-fx);
+        box-shadow: 0 0 10px rgba(192, 132, 252, 0.25);
+    }
+    .tab.common.active { background: rgba(240, 240, 240, 0.16); }
+    .tab.rare.active { background: rgba(255, 154, 60, 0.2); }
+    .tab.vrare.active { background: rgba(255, 77, 77, 0.2); }
+    .tab.fx.active { background: rgba(192, 132, 252, 0.22); box-shadow: 0 0 14px rgba(192, 132, 252, 0.5); }
+    .toggle-label { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+    .toggle-label input { accent-color: var(--accent); }
+    .meta { font-size: 11px; color: var(--muted); font-family: 'Segoe UI', sans-serif; }
+    .meta.warn { color: #ffa3a3; }
     .meta.ok { color: var(--on); }
-    .list-wrap {
+    .list-card {
         flex: 1;
         min-height: 0;
-        background: var(--panel);
-        border: 1px solid var(--border);
-        border-radius: 6px;
-        overflow: hidden;
         display: flex;
         flex-direction: column;
+        padding: 0;
+    }
+    .list-head, .trow {
+        display: grid;
+        grid-template-columns: 28px 64px 58px 26px 78px 1fr;
+        gap: 6px;
+        align-items: center;
+        padding: 0 10px 0 14px;
     }
     .list-head {
-        display: grid;
-        grid-template-columns: 28px 60px 60px 28px 80px 60px 1fr;
-        gap: 6px;
-        padding: 6px 10px;
-        font-size: 11px;
+        height: 30px;
+        font-size: 10px;
         text-transform: uppercase;
+        letter-spacing: 1.2px;
         color: var(--muted);
         border-bottom: 1px solid var(--border);
+        background: rgba(16, 21, 29, 0.6);
         flex-shrink: 0;
-        align-items: center;
     }
     .list-head .col-sort {
         background: none;
         border: none;
         padding: 0;
-        margin: 0;
         color: var(--muted);
-        font-size: 11px;
+        font-size: 10px;
         text-transform: uppercase;
-        letter-spacing: .2px;
+        letter-spacing: 1.2px;
         text-align: left;
-        cursor: pointer;
-        white-space: nowrap;
+        transform: none;
     }
-    .list-head .col-sort:hover { color: var(--text); filter: none; }
-    .list-head .col-sort.active { color: var(--accent); }
+    .list-head .col-sort:hover { color: var(--text); background: none; }
+    .list-head .col-sort.active { color: var(--accent-2); }
     .list-head .col-sort .arrow { font-size: 9px; margin-left: 3px; }
     .viewport {
         flex: 1;
@@ -372,155 +274,200 @@
         overscroll-behavior: contain;
         position: relative;
     }
+    .viewport::-webkit-scrollbar { width: 10px; }
+    .viewport::-webkit-scrollbar-thumb { background: #2c3444; border-radius: 999px; border: 2px solid var(--panel); }
+    .viewport::-webkit-scrollbar-thumb:hover { background: #465066; }
     .virtual-spacer { width: 100%; pointer-events: none; }
-    .virtual-content {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 0;
-    }
-    .row {
-        display: grid;
-        grid-template-columns: 28px 60px 60px 28px 80px 60px 1fr;
-        gap: 6px;
-        padding: 7px 10px;
-        height: 40px;
+    .virtual-content { position: absolute; left: 0; right: 0; top: 0; }
+    .trow {
         cursor: pointer;
-        border-bottom: 1px solid rgba(58,62,71,.45);
-        align-items: center;
+        border-bottom: 1px solid rgba(44, 52, 68, 0.55);
+        transition: background 0.15s;
     }
-    .row:hover { background: var(--hover); }
-    .row.active { background: var(--selected); }
-    .row.dim { opacity: .72; }
-    .row-id { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+    .trow:hover { background: rgba(255, 178, 90, 0.07); }
+    .trow.active { background: linear-gradient(90deg, rgba(255, 178, 90, 0.18), rgba(126, 224, 255, 0.08)); }
+    .trow.dim { opacity: .65; }
+    .row-id { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
     .badge {
         display: inline-block;
-        padding: 2px 6px;
-        border-radius: 4px;
+        padding: 1px 7px;
+        border-radius: 999px;
         font-size: 10px;
         font-weight: 600;
-        line-height: 1.2;
-        border: 1px solid rgba(255,255,255,.12);
+        letter-spacing: 0.3px;
+        border: 1px solid;
         white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 100%;
     }
-    .color-chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        font-size: 11px;
-        color: var(--muted);
-        text-transform: capitalize;
+    .badge.common { color: var(--tier-common); border-color: rgba(240, 240, 240, 0.35); background: rgba(240, 240, 240, 0.06); }
+    .badge.rare { color: var(--tier-rare); border-color: rgba(255, 154, 60, 0.55); background: rgba(255, 154, 60, 0.1); }
+    .badge.vrare { color: var(--tier-vrare); border-color: rgba(255, 77, 77, 0.6); background: rgba(255, 77, 77, 0.1); }
+    .badge.fx {
+        color: #f3e8ff;
+        border-color: var(--tier-fx);
+        background: linear-gradient(90deg, rgba(168, 85, 247, 0.45), rgba(236, 72, 153, 0.3), rgba(168, 85, 247, 0.45));
+        background-size: 200% 100%;
+        animation: sheen 2.4s ease-in-out infinite;
     }
-    .swatch {
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        border: 1px solid rgba(255,255,255,.25);
-        flex-shrink: 0;
-    }
-    .row-name {
+    .name-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .tname {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
         font-weight: 500;
+        min-width: 0;
     }
-    .star-btn {
+    .tname.common { color: var(--tier-common); }
+    .tname.rare { color: var(--tier-rare); }
+    .tname.vrare { color: var(--tier-vrare); }
+    .tname.fx, .current-value .fx {
+        background: linear-gradient(90deg, #a855f7, #f0abfc 30%, #c084fc 50%, #e9d5ff 70%, #a855f7);
+        background-size: 220% 100%;
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        animation: fxflow 2.6s linear infinite;
+        filter: drop-shadow(0 0 4px rgba(192, 132, 252, 0.55));
+    }
+    .current-value .common { color: var(--tier-common); }
+    .current-value .rare { color: var(--tier-rare); }
+    .current-value .vrare { color: var(--tier-vrare); }
+    @keyframes fxflow {
+        from { background-position: 0% 0; }
+        to { background-position: -220% 0; }
+    }
+    .cat-tag {
+        flex-shrink: 0;
+        padding: 0 6px;
+        font-size: 9px;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, .15);
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.6px;
+    }
+    .cat-tag.event { border-color: #67f0a466; color: var(--on); }
+    .star-btn, .copy-btn {
         background: none;
         border: none;
         padding: 0;
-        margin: 0;
-        cursor: pointer;
-        font-size: 16px;
-        line-height: 1;
-        color: var(--muted);
-        opacity: .45;
         width: 24px;
         height: 24px;
         display: flex;
         align-items: center;
         justify-content: center;
     }
-    .star-btn:hover { opacity: .85; filter: none; }
-    .star-btn.on { color: #fde047; opacity: 1; }
+    .star-btn { font-size: 16px; line-height: 1; color: var(--muted); opacity: .45; }
+    .star-btn:hover { opacity: .9; background: none; }
+    .star-btn.on { color: #fde047; opacity: 1; text-shadow: 0 0 8px rgba(253, 224, 71, 0.6); }
+    .copy-btn { font-size: 12px; opacity: .5; }
+    .copy-btn:hover { opacity: 1; background: none; }
     .footer {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 11px;
-        color: var(--muted);
+        gap: 10px;
+        padding-top: 8px;
+        border-top: 1px solid var(--border);
         flex-shrink: 0;
+    }
+    .footer .hint { font-size: 11px; color: var(--muted); font-family: 'Segoe UI', sans-serif; }
+    .import-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        background: rgba(5, 7, 10, .7);
+        z-index: 100;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+    }
+    .import-overlay.open { display: flex; }
+    .import-dialog { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 10px; }
+    .import-dialog h2 { margin: 0; font-size: 14px; color: var(--accent); text-transform: uppercase; letter-spacing: 1.2px; }
+    .import-dialog textarea {
+        width: 100%;
+        min-height: 100px;
+        background: var(--panel-2);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        padding: 8px;
+        font-family: Consolas, monospace;
+        font-size: 11px;
+        resize: vertical;
+    }
+    .import-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+            animation: none !important;
+            transition: none !important;
+        }
     }
 </style>
 </head>
 <body>
+<div class="streaks" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
 <div class="wrap">
-    <h1>
-        Title Changer
-        <span class="header-pills">
+    <header>
+        <h1>Title Changer</h1>
+        <div class="pills">
             <span id="versionPill" class="status-pill version-pill" title="Mod version">v…</span>
             <span id="statusPill" class="status-pill off">OFF</span>
+            <span id="serverPill" class="status-pill unknown" title="Server these titles come from">No server yet</span>
             <span id="syncPill" class="status-pill sync-off" title="Online title sync">Sync: …</span>
-            <button id="btnSyncToggle" type="button" class="btn-sync" title="Connect or disconnect sync">Connect</button>
-            <button id="btnSyncTest" type="button" class="btn-sync" title="Check live title sync without a friend">Test sync</button>
-        </span>
-    </h1>
+            <button id="btnSyncToggle" type="button" class="small" title="Connect or disconnect sync">Connect</button>
+            <button id="btnSyncTest" type="button" class="small" title="Check live title sync without a friend">Test sync</button>
+        </div>
+    </header>
 
-    <div class="current">
-        <div class="current-label">Active override <span id="charLabel" style="text-transform:none;letter-spacing:0"></span></div>
+    <div class="card">
+        <div class="section-title">Wearing <span id="charLabel" style="text-transform:none;letter-spacing:0;color:var(--muted)"></span></div>
         <div id="currentValue" class="current-value none">None — your real title is shown</div>
     </div>
 
-    <div class="recent-bar" id="recentBar">
-        <span class="recent-label">Recent</span>
-        <span class="recent-label" id="recentEmpty" style="font-style:italic">— none yet —</span>
-    </div>
-
-    <div class="toolbar">
-        <input id="search" type="search" placeholder="Filter by name, ID, rarity, or color…">
-        <div class="dropdown-wrap" id="nearbyDropdownWrap">
-            <button id="btnNearby" type="button" title="Copy title from a nearby player">Copy nearby ▾</button>
-            <div id="nearbyMenu" class="dropdown-menu" role="menu"></div>
+    <div class="card">
+        <div class="ctl-row">
+            <input id="search" type="search" placeholder="Search name, apply id or rarity…">
+            <select id="sortBy" title="Sort order">
+                <option value="rarity">Sort: Rarest first</option>
+                <option value="name-asc">Sort: Name A→Z</option>
+                <option value="name-desc">Sort: Name Z→A</option>
+                <option value="apply">Sort: Apply ID</option>
+                <option value="apply-desc">Sort: Apply ID Z→A</option>
+                <option value="string">Sort: String ID</option>
+                <option value="favorites-first">Sort: Favorites first</option>
+            </select>
         </div>
-        <select id="sortBy" class="sort-select" title="Sort order">
-            <option value="rarity">Sort: Rare first</option>
-            <option value="name-asc">Sort: Name A→Z</option>
-            <option value="name-desc">Sort: Name Z→A</option>
-            <option value="apply">Sort: Apply ID</option>
-            <option value="apply-desc">Sort: Apply ID Z→A</option>
-            <option value="string">Sort: String ID</option>
-            <option value="color">Sort: Color</option>
-            <option value="favorites-first">Sort: Favorites first</option>
-        </select>
-        <button id="btnFavorites" class="btn-fav" title="Show favorites only">★ Favorites</button>
-        <button id="btnExportFav" title="Copy favorites JSON to clipboard">Export ★</button>
-        <button id="btnImportFav" title="Import favorites from JSON">Import ★</button>
-        <button id="btnRefresh" class="primary">Refresh from server</button>
-        <button id="btnDisable" class="danger">Disable</button>
+        <div class="ctl-row">
+            <button id="btnFavorites" class="btn-fav" title="Show favorites only">★ Favorites</button>
+            <button id="btnExportFav" title="Copy favorites JSON to clipboard">Export ★</button>
+            <button id="btnImportFav" title="Import favorites from JSON">Import ★</button>
+            <span class="spacer"></span>
+            <button id="btnRefresh" class="primary" title="Read every title from the client of the server you are on">Refresh from server</button>
+            <button id="btnDisable" class="danger" title="Stop changing your title">Disable</button>
+        </div>
+        <div class="ctl-row">
+            <div class="tabs" id="presetsBar">
+                <button type="button" class="tab active" data-rarity="">All</button>
+                <button type="button" class="tab fx" data-rarity="FX Rare">FX Rare</button>
+                <button type="button" class="tab vrare" data-rarity="Very Rare">Very Rare</button>
+                <button type="button" class="tab rare" data-rarity="Rare">Rare</button>
+                <button type="button" class="tab common" data-rarity="Common">Common</button>
+            </div>
+        </div>
+        <div class="ctl-row">
+            <label class="toggle-label"><input id="titlesOnly" type="checkbox" checked> Titles only</label>
+            <span id="meta" class="meta">Loading titles…</span>
+        </div>
     </div>
 
-    <div class="presets" id="presetsBar">
-        <span class="presets-label">Rarity</span>
-        <button type="button" class="preset-btn active" data-rarity="">All</button>
-        <button type="button" class="preset-btn rare" data-rarity="Rare">Rare</button>
-    </div>
-
-    <div class="filters">
-        <label><input id="titlesOnly" type="checkbox" checked> Titles only (recommended)</label>
-    </div>
-
-    <div id="meta" class="meta">Loading titles…</div>
-
-    <div class="list-wrap">
+    <div class="card list-card">
         <div class="list-head" id="listHead">
             <button type="button" class="col-sort" data-sort="favorites-first" title="Sort by favorites">★</button>
             <button type="button" class="col-sort" data-sort="string" title="Sort by string ID">String</button>
             <button type="button" class="col-sort" data-sort="apply" title="Sort by apply ID">Apply</button>
             <span></span>
             <button type="button" class="col-sort" data-sort="rarity" title="Sort by rarity">Rarity</button>
-            <button type="button" class="col-sort" data-sort="color" title="Sort by color">Color</button>
             <button type="button" class="col-sort" data-sort="name" title="Sort by name">Name</button>
         </div>
         <div id="viewport" class="viewport">
@@ -530,13 +477,13 @@
     </div>
 
     <div class="footer">
-        <span>Ctrl+Shift+T · !title ui · !title copy [name] · Copy nearby ▾ in toolbar</span>
+        <span class="hint">Ctrl+Shift+T · !title ui · Each server's titles are saved and loaded when you log in there</span>
         <button id="btnClose" class="primary">Close</button>
     </div>
 </div>
 
 <div id="importOverlay" class="import-overlay">
-    <div class="import-dialog">
+    <div class="card import-dialog">
         <h2>Import favorites</h2>
         <p style="margin:0;font-size:12px;color:var(--muted)">Paste JSON from Export ★ (<code>{"favorites":[...]}</code>)</p>
         <textarea id="importText" placeholder='{"version":1,"favorites":[99315411]}'></textarea>
@@ -553,25 +500,25 @@ const { ipcRenderer, clipboard } = require('electron');
 const path = require('path');
 const titleData = require(path.join(__dirname, '..', 'title_data.js'));
 
-const ROW_H = 40;
-const RECENT_MAX = 3;
+const ROW_H = 38;
 const TITLE_KINDS = new Set(['title']);
 const RARITY_ORDER = {
-    'Legendary': 0, 'Unique': 1, 'Very Rare': 2, 'Rare': 3, 'Special': 4,
-    'Uncommon': 5, 'Shiny': 6, 'Common': 7, '—': 8,
+    'FX Rare': 0, 'Legendary': 1, 'Unique': 2, 'Very Rare': 3, 'Rare': 4, 'Special': 5,
+    'Uncommon': 6, 'Shiny': 7, 'Common': 8, '—': 9,
 };
+const TIER_CLASS = { 'FX Rare': 'fx', 'Very Rare': 'vrare', 'Rare': 'rare', 'Common': 'common' };
 const CATEGORY_LABELS = {
     discovered: 'Discovered',
     event: 'Event',
     achievement: 'Achievement',
     special: 'Special',
-    animated: 'Animated titles',
+    animated: 'Animated',
     'title-data': 'Database',
 };
 
 let allTitles = [];
 let viewTitles = [];
-let state = { version: null, desiredTitle: null, favorites: [], recent: [], sortBy: 'id', syncStatus: 'disconnected', characterName: null, nearbyPlayers: [] };
+let state = { version: null, desiredTitle: null, favorites: [], sortBy: 'id', syncStatus: 'disconnected', characterName: null };
 let favoritesSet = new Set();
 let filterTimer = null;
 let refreshBusy = false;
@@ -587,6 +534,7 @@ const currentEl = document.getElementById('currentValue');
 const charLabel = document.getElementById('charLabel');
 const statusPill = document.getElementById('statusPill');
 const versionPill = document.getElementById('versionPill');
+const serverPill = document.getElementById('serverPill');
 const syncPill = document.getElementById('syncPill');
 const btnSyncToggle = document.getElementById('btnSyncToggle');
 const searchEl = document.getElementById('search');
@@ -597,13 +545,12 @@ const btnFavorites = document.getElementById('btnFavorites');
 const btnExportFav = document.getElementById('btnExportFav');
 const btnImportFav = document.getElementById('btnImportFav');
 const presetsBar = document.getElementById('presetsBar');
-const recentBar = document.getElementById('recentBar');
-const recentEmpty = document.getElementById('recentEmpty');
-const nearbyDropdownWrap = document.getElementById('nearbyDropdownWrap');
-const btnNearby = document.getElementById('btnNearby');
-const nearbyMenu = document.getElementById('nearbyMenu');
 const importOverlay = document.getElementById('importOverlay');
 const importText = document.getElementById('importText');
+
+function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
 
 function formatCategory(cat) {
     if (!cat) return '';
@@ -639,10 +586,12 @@ function isAnimatedTitle(t) {
 
 let wearableCache = null;
 let wearableCacheSrc = null;
+let tierCache = new WeakMap();
 
 function invalidateUiCaches() {
     wearableCache = null;
     wearableCacheSrc = null;
+    tierCache = new WeakMap();
     if (typeof titleData.invalidateAnimatedCache === 'function') titleData.invalidateAnimatedCache();
 }
 
@@ -661,7 +610,7 @@ function isWearableTitle(t) {
     const event = isEventApplyId(t.applyId) || isEventApplyId(Math.floor(Number(t.id) / 1000));
     if (event && !t.realTitle && !isAnimatedTitle(t)) return false;
     // Real titles from the client's achievement list are listed whatever their rarity;
-    // guessed rows (clients with no title list) still need to be Rare.
+    // guessed rows (clients with no title list) are listed only when they are FX plates.
     if (!t.realTitle && displayRarity(t) === 'Common') return false;
     return true;
 }
@@ -678,16 +627,18 @@ function applyIdFor(t) {
     return t.applyId != null ? t.applyId : (t.id >= 1000 && t.kind === 'title' ? Math.floor(t.id / 1000) : t.id);
 }
 
+/** FX Rare (animated) · Very Rare · Rare · Common — from the title's grade in the client data. */
 function displayRarity(t) {
-    return titleData.displayRarity(t, allTitles);
+    let r = tierCache.get(t);
+    if (r === undefined) {
+        r = titleData.displayRarity(t, allTitles);
+        tierCache.set(t, r);
+    }
+    return r;
 }
 
-function displayColor(t) {
-    return titleData.displayColor(t, allTitles);
-}
-
-function displayHex(t) {
-    return titleData.displayHex(t, allTitles);
+function tierClass(t) {
+    return TIER_CLASS[displayRarity(t)] || 'common';
 }
 
 function titleRowScore(t) {
@@ -702,8 +653,8 @@ function titleRowScore(t) {
     const animated = isAnimatedTitle(t);
     if (animated && /contest|unknown/i.test(name)) s -= 40;
     if (animated && suf === 5 && !looksLikeDescription(name)) s += 55;
-    const rarityRank = RARITY_ORDER[animated ? 'Rare' : displayRarity(t)];
-    s += (rarityRank != null ? (8 - rarityRank) : 0);
+    const rarityRank = RARITY_ORDER[displayRarity(t)];
+    s += (rarityRank != null ? (9 - rarityRank) : 0);
     if (suf === 1) s += 16;
     else if (suf === 501) s += 8;
     else if (suf === 411) s += 12;
@@ -731,13 +682,8 @@ function dedupeByApplyId(list) {
     return [...best.values()];
 }
 
-function titleByStringId(id) {
-    const num = Number(id);
-    return allTitles.find((t) => t.id === num) || null;
-}
-
 function flashMeta(msg, ok) {
-    metaEl.className = 'meta ' + (ok ? 'ok' : '');
+    metaEl.className = 'meta ' + (ok ? 'ok' : 'warn');
     metaEl.textContent = msg;
 }
 
@@ -776,79 +722,20 @@ function refreshSyncUi() {
     }
 }
 
-function setNearbyMenuOpen(open) {
-    nearbyMenu.classList.toggle('open', open);
-    btnNearby.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-
-function renderNearby() {
-    const nearby = state.nearbyPlayers || [];
-    nearbyMenu.innerHTML = '';
-
-    if (!nearby.length) {
-        btnNearby.textContent = 'Copy nearby ▾';
-        btnNearby.title = 'No titled players in range';
-        const empty = document.createElement('div');
-        empty.className = 'dropdown-empty';
-        empty.textContent = 'No players in range — walk closer or have them re-enter view.';
-        nearbyMenu.appendChild(empty);
-        return;
+function refreshServerUi() {
+    const sv = state.listServer;
+    const saved = Array.isArray(state.savedServers) ? state.savedServers : [];
+    if (!sv || !sv.name) {
+        serverPill.textContent = 'No server yet';
+        serverPill.className = 'status-pill unknown';
+    } else {
+        serverPill.textContent = sv.name;
+        const lower = String(sv.name).toLowerCase();
+        serverPill.className = 'status-pill ' + (lower.includes('asura') ? 'asura' : lower.includes('agaia') ? 'agaia' : 'server');
     }
-
-    btnNearby.textContent = `Copy nearby (${nearby.length}) ▾`;
-    btnNearby.title = 'Copy title from a nearby player';
-
-    for (const player of nearby) {
-        const hit = titleByApplyId(player.applyId ?? player.title);
-        const titleLabel = hit ? hit.name : `#${player.applyId}`;
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'dropdown-item';
-        item.role = 'menuitem';
-        item.title = hit
-            ? `${player.name}: ${hit.name} (apply ${player.applyId})`
-            : `${player.name}: apply id ${player.applyId}`;
-
-        const nameEl = document.createElement('span');
-        nameEl.className = 'dropdown-item-name';
-        nameEl.textContent = player.name;
-
-        const titleEl = document.createElement('span');
-        titleEl.className = 'dropdown-item-title';
-        titleEl.textContent = titleLabel;
-        if (hit?.hex) titleEl.style.color = hit.hex;
-
-        item.appendChild(nameEl);
-        item.appendChild(titleEl);
-        item.addEventListener('click', () => {
-            setNearbyMenuOpen(false);
-            ipcRenderer.send('tc-copy-nearby', { gameId: player.gameId, name: player.name });
-            flashMeta(`Copying title from ${player.name}…`, true);
-        });
-        nearbyMenu.appendChild(item);
-    }
-}
-
-function renderRecent() {
-    for (const el of recentBar.querySelectorAll('.recent-chip')) el.remove();
-    const recent = (state.recent || []).slice(0, RECENT_MAX);
-    recentEmpty.style.display = recent.length ? 'none' : 'inline';
-
-    for (const entry of recent) {
-        const t = titleByStringId(entry.id) || titleByApplyId(entry.applyId);
-        const applyId = entry.applyId != null ? entry.applyId : (t ? applyIdFor(t) : null);
-        const chip = document.createElement('button');
-        chip.type = 'button';
-        chip.className = 'recent-chip'
-            + (state.desiredTitle === applyId ? ' active' : '');
-        chip.textContent = t ? t.name : (`#${applyId ?? entry.id}`);
-        chip.title = t ? `${t.name} (apply ${applyId})` : `Apply id ${applyId ?? entry.id}`;
-        chip.style.borderColor = t && t.hex ? t.hex + '88' : '';
-        chip.addEventListener('click', () => {
-            ipcRenderer.send('tc-select', { id: t ? t.id : (entry.id || applyId), kind: t && t.kind, name: t && t.name });
-        });
-        recentBar.appendChild(chip);
-    }
+    const savedNames = saved.map((x) => x.name || x.key).filter(Boolean);
+    serverPill.title = (sv && sv.name ? `Titles from ${sv.name}.` : 'Log in to a server to load its titles.')
+        + (savedNames.length ? `\nSaved title lists: ${savedNames.join(', ')}` : '');
 }
 
 function sortColumnOf(mode) {
@@ -857,7 +744,6 @@ function sortColumnOf(mode) {
     if (m.startsWith('rarity')) return 'rarity';
     if (m.startsWith('apply')) return 'apply';
     if (m.startsWith('string')) return 'string';
-    if (m.startsWith('color')) return 'color';
     if (m.startsWith('favorites')) return 'favorites-first';
     return 'rarity';
 }
@@ -867,7 +753,7 @@ function sortDirOf(mode) {
 }
 
 function normalizeSortMode(mode) {
-    if (!mode || mode === 'id' || mode === 'rarity-desc') return 'rarity';
+    if (!mode || mode === 'id' || mode === 'rarity-desc' || String(mode).startsWith('color')) return 'rarity';
     if (mode === 'name') return 'name-asc';
     return mode;
 }
@@ -880,7 +766,7 @@ function toggleSortColumn(col) {
         return;
     }
     if (cur === col) {
-        sortBy = dir === 'asc' ? `${col === 'name' ? 'name' : col}-desc` : (col === 'name' ? 'name-asc' : col);
+        sortBy = dir === 'asc' ? `${col}-desc` : (col === 'name' ? 'name-asc' : col);
     } else {
         sortBy = col === 'name' ? 'name-asc' : col;
     }
@@ -909,6 +795,11 @@ function refreshSortHeaders() {
     }
 }
 
+function rarityRankOf(t) {
+    const r = RARITY_ORDER[displayRarity(t)];
+    return r != null ? r : 99;
+}
+
 function sortTitles(list) {
     const mode = normalizeSortMode(sortBy);
     const col = sortColumnOf(mode);
@@ -918,22 +809,14 @@ function sortTitles(list) {
     sorted.sort((a, b) => {
         let cmp = 0;
         if (col === 'name') cmp = String(a.name || '').localeCompare(String(b.name || ''));
-        else if (col === 'rarity') {
-            const ra = RARITY_ORDER[displayRarity(a)] != null ? RARITY_ORDER[displayRarity(a)] : 99;
-            const rb = RARITY_ORDER[displayRarity(b)] != null ? RARITY_ORDER[displayRarity(b)] : 99;
-            cmp = ra - rb;
-            if (!cmp) cmp = applyIdFor(a) - applyIdFor(b);
-        } else if (col === 'apply') cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
+        else if (col === 'apply') cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
         else if (col === 'string') cmp = Number(a.id) - Number(b.id);
-        else if (col === 'color') cmp = String(displayColor(a) || '').localeCompare(String(displayColor(b) || ''));
         else if (col === 'favorites-first') {
             cmp = (isFavorite(a.id) ? 0 : 1) - (isFavorite(b.id) ? 0 : 1);
             if (!cmp) cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
         } else {
-            const ra = RARITY_ORDER[displayRarity(a)] != null ? RARITY_ORDER[displayRarity(a)] : 99;
-            const rb = RARITY_ORDER[displayRarity(b)] != null ? RARITY_ORDER[displayRarity(b)] : 99;
-            cmp = ra - rb;
-            if (!cmp) cmp = Number(applyIdFor(a)) - Number(applyIdFor(b));
+            cmp = rarityRankOf(a) - rarityRankOf(b);
+            if (!cmp) cmp = String(a.name || '').localeCompare(String(b.name || ''));
         }
         return cmp * sign;
     });
@@ -953,11 +836,6 @@ function titleByApplyId(applyId) {
         || matches[0];
 }
 
-function badgeStyle(t) {
-    const hex = displayHex(t);
-    return `background:${hex}22;color:${hex};border-color:${hex}55`;
-}
-
 function refreshVersionUi() {
     let ver = state.version;
     if (!ver) {
@@ -972,14 +850,12 @@ function refreshCurrent() {
     const active = state.desiredTitle !== null && state.desiredTitle !== undefined;
     statusPill.textContent = active ? 'ON' : 'OFF';
     statusPill.className = 'status-pill ' + (active ? 'on' : 'off');
+    document.body.classList.toggle('live', active);
 
-    charLabel.textContent = state.characterName
-        ? ` · ${state.characterName}`
-        : '';
+    charLabel.textContent = state.characterName ? `· ${state.characterName}` : '';
 
     refreshSyncUi();
-    renderRecent();
-    renderNearby();
+    refreshServerUi();
 
     if (!active) {
         currentEl.textContent = 'None — your real title is shown';
@@ -990,7 +866,7 @@ function refreshCurrent() {
     const hit = titleByApplyId(state.desiredTitle);
     currentEl.className = 'current-value';
     if (hit) {
-        currentEl.innerHTML = `<span style="color:${displayHex(hit)}">${hit.name}</span> <span style="color:var(--muted);font-size:12px">(apply id ${hit.applyId ?? state.desiredTitle}, ${displayRarity(hit)}, ${displayColor(hit)})</span>`;
+        currentEl.innerHTML = `<span class="${tierClass(hit)}">${escapeHtml(hit.name)}</span> <small>apply id ${escapeHtml(hit.applyId ?? state.desiredTitle)} · ${escapeHtml(displayRarity(hit))}</small>`;
     } else {
         currentEl.textContent = `Apply id #${state.desiredTitle}`;
     }
@@ -1011,7 +887,7 @@ function refreshPresetTabs() {
         rarityCounts[rarity] = (rarityCounts[rarity] || 0) + 1;
     }
 
-    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
+    for (const btn of presetsBar.querySelectorAll('.tab')) {
         const rarity = btn.dataset.rarity;
         if (rarity === undefined) continue;
         if (!rarity) {
@@ -1023,7 +899,7 @@ function refreshPresetTabs() {
         btn.textContent = `${rarity} (${n})`;
         if (n === 0 && activeRarity === rarity) activeRarity = '';
     }
-    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
+    for (const btn of presetsBar.querySelectorAll('.tab')) {
         btn.classList.toggle('active', (btn.dataset.rarity || '') === activeRarity);
     }
 }
@@ -1047,9 +923,8 @@ function applyFilter(opts) {
         if (!q) return true;
         return String(t.id).includes(q)
             || String(applyIdFor(t)).includes(q)
-            || t.name.toLowerCase().includes(q)
-            || (t.rarity && t.rarity.toLowerCase().includes(q))
-            || (t.color && t.color.toLowerCase().includes(q))
+            || String(t.name || '').toLowerCase().includes(q)
+            || displayRarity(t).toLowerCase().includes(q)
             || (t.category && formatCategory(t.category).toLowerCase().includes(q));
     });
 
@@ -1061,7 +936,7 @@ function applyFilter(opts) {
     if (activeRarity) meta += ` · ${activeRarity}`;
     if (favoritesOnly) meta += ' · favorites';
     if (favCount) meta += ` · ${favCount} starred`;
-    meta += ' · click row to apply · ★ to favorite · Copy nearby ▾';
+    meta += ' · click a row to wear it';
 
     metaEl.className = 'meta';
     metaEl.textContent = meta;
@@ -1072,9 +947,6 @@ function applyFilter(opts) {
 
 function setRarityPreset(rarity) {
     activeRarity = rarity;
-    for (const btn of presetsBar.querySelectorAll('.preset-btn')) {
-        btn.classList.toggle('active', btn.dataset.rarity === rarity);
-    }
     applyFilter();
 }
 
@@ -1099,30 +971,30 @@ function renderVisible() {
         const row = document.createElement('div');
         const applyId = applyIdFor(t);
         const fav = isFavorite(t.id);
-        row.className = 'row'
+        const tier = displayRarity(t);
+        const cls = TIER_CLASS[tier] || 'common';
+        row.className = 'trow'
             + (state.desiredTitle === applyId ? ' active' : '')
             + (t.kind && !TITLE_KINDS.has(t.kind) ? ' dim' : '');
         row.style.height = `${ROW_H}px`;
 
-        const nameColor = displayHex(t);
-        const catLabel = t.discovered || t.category ? formatCategory(t.category || 'discovered') : '';
-        const catClass = t.category || (t.discovered ? 'discovered' : '');
         row.innerHTML = `
             <button type="button" class="star-btn${fav ? ' on' : ''}" title="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '★' : '☆'}</button>
-            <span class="row-id">${t.id}</span>
-            <span class="row-id">${applyId}</span>
+            <span class="row-id">${escapeHtml(t.id)}</span>
+            <span class="row-id">${escapeHtml(applyId)}</span>
             <button type="button" class="copy-btn" title="Copy apply id">📋</button>
-            <span><span class="badge" style="${badgeStyle(t)}">${displayRarity(t) || '—'}</span></span>
-            <span class="color-chip"><span class="swatch" style="background:${nameColor}"></span>${displayColor(t)}</span>
-            <span class="row-name" style="color:${nameColor}" title="${t.name.replace(/"/g, '&quot;')}"></span>
+            <span><span class="badge ${cls}">${escapeHtml(tier)}</span></span>
+            <span class="name-cell"><span class="tname ${cls}"></span></span>
         `;
-        const nameEl = row.querySelector('.row-name');
+        const nameEl = row.querySelector('.tname');
         nameEl.textContent = t.name;
-        if (catLabel) {
+        nameEl.title = t.name;
+        const nameCell = row.querySelector('.name-cell');
+        if (t.category === 'event' || t.discovered) {
             const tag = document.createElement('span');
-            tag.className = `cat-tag${catClass ? ` ${catClass}` : ''}`;
-            tag.textContent = catLabel;
-            nameEl.appendChild(tag);
+            tag.className = `cat-tag${t.category === 'event' ? ' event' : ''}`;
+            tag.textContent = formatCategory(t.category || 'discovered');
+            nameCell.appendChild(tag);
         }
         row.querySelector('.star-btn').addEventListener('click', (e) => {
             e.stopPropagation();
@@ -1149,7 +1021,7 @@ function applyStateFromMain(data) {
     const prevFav = JSON.stringify(state.favorites || []);
     const prevSort = state.sortBy;
     const prevDesired = state.desiredTitle;
-    state = data || { desiredTitle: null, favorites: [], recent: [], sortBy: 'id' };
+    state = data || { desiredTitle: null, favorites: [], sortBy: 'id' };
     syncFavoritesSet();
     sortBy = normalizeSortMode(state.sortBy || 'rarity');
     if (sortByEl.value !== sortBy) sortByEl.value = sortBy;
@@ -1170,15 +1042,6 @@ searchEl.addEventListener('input', () => {
 });
 titlesOnlyEl.addEventListener('change', applyFilter);
 btnFavorites.addEventListener('click', toggleFavoritesOnly);
-
-btnNearby.addEventListener('click', (e) => {
-    e.stopPropagation();
-    setNearbyMenuOpen(!nearbyMenu.classList.contains('open'));
-});
-
-document.addEventListener('click', (e) => {
-    if (!nearbyDropdownWrap.contains(e.target)) setNearbyMenuOpen(false);
-});
 
 sortByEl.addEventListener('change', () => {
     sortBy = normalizeSortMode(sortByEl.value);
@@ -1229,29 +1092,20 @@ btnImportFav.addEventListener('click', () => {
 
 document.getElementById('btnImportCancel').onclick = () => importOverlay.classList.remove('open');
 
-document.getElementById('btnImportMerge').onclick = () => {
+function importFavoritesFromText(mode) {
     try {
         const data = JSON.parse(importText.value.trim());
         const ids = data.favorites || data;
-        ipcRenderer.send('tc-import-favorites', { favorites: ids, mode: 'merge' });
+        ipcRenderer.send('tc-import-favorites', { favorites: ids, mode });
         importOverlay.classList.remove('open');
-        flashMeta('Favorites merged.', true);
+        flashMeta(mode === 'replace' ? 'Favorites replaced.' : 'Favorites merged.', true);
     } catch (_) {
         flashMeta('Invalid JSON — check format.', false);
     }
-};
+}
 
-document.getElementById('btnImportReplace').onclick = () => {
-    try {
-        const data = JSON.parse(importText.value.trim());
-        const ids = data.favorites || data;
-        ipcRenderer.send('tc-import-favorites', { favorites: ids, mode: 'replace' });
-        importOverlay.classList.remove('open');
-        flashMeta('Favorites replaced.', true);
-    } catch (_) {
-        flashMeta('Invalid JSON — check format.', false);
-    }
-};
+document.getElementById('btnImportMerge').onclick = () => importFavoritesFromText('merge');
+document.getElementById('btnImportReplace').onclick = () => importFavoritesFromText('replace');
 
 ipcRenderer.on('tc-favorites-export', (_e, data) => {
     const json = JSON.stringify(data, null, 2);
@@ -1260,7 +1114,7 @@ ipcRenderer.on('tc-favorites-export', (_e, data) => {
 });
 
 presetsBar.addEventListener('click', (e) => {
-    const btn = e.target.closest('.preset-btn');
+    const btn = e.target.closest('.tab');
     if (!btn) return;
     setRarityPreset(btn.dataset.rarity || '');
 });
@@ -1270,7 +1124,7 @@ btnRefresh.addEventListener('click', () => {
     refreshBusy = true;
     btnRefresh.disabled = true;
     metaEl.className = 'meta';
-    metaEl.textContent = 'Finding your TERA client DataCenter…';
+    metaEl.textContent = 'Reading titles from your TERA client…';
     ipcRenderer.send('tc-refresh');
 });
 
@@ -1294,10 +1148,6 @@ try {
         state.version = modMeta.version;
         refreshVersionUi();
     }
-} catch (_) {}
-
-try {
-    if (Array.isArray(fallback) && fallback.length) setTitles(fallback);
 } catch (_) {}
 
 ipcRenderer.send('tc-request-titles');

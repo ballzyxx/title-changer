@@ -10,14 +10,13 @@ module.exports = function migrate(_fromVer, _toVer, settings) {
         online: true,
         syncServer: null,
         favorites: [],
-        recent: [],
         perCharacter: {},
         sortBy: 'id',
     };
 
     const merged = Object.assign({}, defaults, settings || {});
     if (!Array.isArray(merged.favorites)) merged.favorites = [];
-    if (!Array.isArray(merged.recent)) merged.recent = [];
+    delete merged.recent;
     if (!merged.perCharacter || typeof merged.perCharacter !== 'object') merged.perCharacter = {};
     return merged;
 };

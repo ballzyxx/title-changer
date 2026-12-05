@@ -8,3 +8,4 @@ title-fx-scan.json
 .factory-reset
 scripts/*
 !scripts/generate-manifest.js
+servers/
