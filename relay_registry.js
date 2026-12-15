@@ -1,9 +1,32 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 
 const RELAY_HOST = 'unicast.teragame.su';
 const loginInjectors = new Set();
+
+// Unicast's folder: "unicast" normally, but a GitHub ZIP unpacks as "unicast-main" (any name works in
+// Toolbox), so look for the mods folder whose module.json is named "unicast".
+function findUnicastDir(modDir) {
+    const modsDir = path.join(modDir, '..');
+    const direct = path.join(modsDir, 'unicast');
+    try { if (fs.existsSync(path.join(direct, 'module.json'))) return direct; } catch (_) {}
+    let names = [];
+    try {
+        names = fs.readdirSync(modsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+    } catch (_) {
+        return direct;
+    }
+    for (const name of names) {
+        const dir = path.join(modsDir, name);
+        try {
+            const info = JSON.parse(fs.readFileSync(path.join(dir, 'module.json'), 'utf8').replace(/^\uFEFF/, ''));
+            if (info && String(info.name).toLowerCase() === 'unicast') return dir;
+        } catch (_) {}
+    }
+    return direct;
+}
 
 function tryRequire(name, searchPaths) {
     for (const base of searchPaths) {
@@ -114,11 +137,12 @@ function installRegistry(modDir) {
         return existing;
     }
 
+    const unicastDir = findUnicastDir(modDir);
     const roots = [
         modDir,
         path.join(modDir, 'node_modules'),
-        path.join(modDir, '..', 'unicast'),
-        path.join(modDir, '..', 'unicast', 'node_modules'),
+        unicastDir,
+        path.join(unicastDir, 'node_modules'),
     ];
     const WebSocketWrapper = tryRequire('ws-wrapper', roots);
     const WebSocketChannel = tryRequire('ws-wrapper/lib/channel', roots)
@@ -186,6 +210,7 @@ function installRegistry(modDir) {
 
 module.exports = {
     installRegistry,
+    findUnicastDir,
     RELAY_HOST,
     isUnicastRelayWrapper,
     registerLoginInjector,

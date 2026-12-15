@@ -1075,6 +1075,8 @@ ipcRenderer.on('tc-sync-test-result', (_e, result) => {
     const failed = checks.filter((c) => !c.ok).map((c) => c.name);
     if (result && result.ok) {
         flashMeta('Live sync ready. Chat has the full PASS list. A friend still needed for the final visual check.', true);
+    } else if (checks.length === 1 && !checks[0].ok && checks[0].detail) {
+        flashMeta(`Live sync not ready: ${checks[0].detail}`, false);
     } else {
         flashMeta(`Live sync not ready: ${failed.join(', ') || 'unknown'}. Check chat for FAIL lines.`, false);
     }

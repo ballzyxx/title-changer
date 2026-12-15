@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('path');
-const { installRegistry } = require('./relay_registry');
+const { installRegistry, findUnicastDir } = require('./relay_registry');
 
 const RECONNECT_MS = 5000;
 const PEER_WANT_COOLDOWN_MS = 3000;
@@ -21,11 +21,12 @@ function tryRequire(name, searchPaths) {
 }
 
 function resolveDeps(modDir) {
+    const unicastDir = findUnicastDir(modDir);
     const roots = [
         modDir,
         path.join(modDir, 'node_modules'),
-        path.join(modDir, '..', 'unicast'),
-        path.join(modDir, '..', 'unicast', 'node_modules'),
+        unicastDir,
+        path.join(unicastDir, 'node_modules'),
     ];
     return { WebSocketWrapper: tryRequire('ws-wrapper', roots) };
 }
@@ -44,7 +45,7 @@ function normalizeName(name) {
 
 function unicastModInstalled(modDir) {
     try {
-        return require('fs').existsSync(path.join(modDir, '..', 'unicast', 'module.json'));
+        return require('fs').existsSync(path.join(findUnicastDir(modDir), 'module.json'));
     } catch (_) {
         return false;
     }
@@ -64,9 +65,14 @@ function createTitleSync(mod, options) {
     const { WebSocketWrapper } = resolveDeps(modDir);
     const hasUnicast = unicastModInstalled(modDir);
 
+    // Without Unicast there is no relay. Every answer below has the same shape as the real one,
+    // so the window's Test sync and !title test/debug work (2.9.3 threw on result.checks).
+    const unavailableReason = hasUnicast
+        ? 'Unicast is installed but its ws-wrapper files are missing. Reinstall Unicast.'
+        : 'Unicast is not installed. Live title sync needs Unicast (github.com/ballzyxx/unicast). Your own title still works.';
     const unavailable = {
         available: false,
-        connect() { log('Title sync unavailable (missing ws-wrapper).'); },
+        connect() { log(`Title sync unavailable: ${unavailableReason}`); },
         disconnect() {},
         refresh() {},
         broadcastTitle() {},
@@ -76,8 +82,8 @@ function createTitleSync(mod, options) {
         refreshKnownPeers() {},
         schedulePeerRefresh() {},
         isConnected: () => false,
-        getDebugInfo: () => ({ mode: 'unavailable' }),
-        runSelfTest() { return { ok: false, reason: 'unavailable' } },
+        getDebugInfo: () => ({ mode: 'unavailable', reason: unavailableReason, connected: false, peerCount: 0, peers: [] }),
+        runSelfTest() { return { ok: false, reason: 'unavailable', checks: [{ name: 'unicast', ok: false, detail: unavailableReason }] }; },
         destroy() {},
     };
 

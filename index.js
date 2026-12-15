@@ -976,7 +976,11 @@ module.exports = function TitleChanger(mod) {
                     break;
                 }
                 {
-                    const info = titleSync.getDebugInfo();
+                    const info = titleSync.getDebugInfo() || {};
+                    if (info.mode === 'unavailable') {
+                        log(`Sync unavailable: ${info.reason || 'Unicast not found.'}`);
+                        break;
+                    }
                     log(`mode=${info.mode} connected=${info.connected} bridge=${info.bridgeAttached}`);
                     log(`wrappers=${info.trackedWrappers} relay=${info.unicastRelayConnected ? 'connected' : info.unicastRelayFound ? 'found' : 'missing'}`);
                     log(`loginCapture=${info.hasLoginCapture} serverKey=${info.serverKey} gameId=${info.gameId} title=${info.title}`);
@@ -998,8 +1002,8 @@ module.exports = function TitleChanger(mod) {
                     break;
                 }
                 {
-                    const result = titleSync.runSelfTest();
-                    for (const c of result.checks) {
+                    const result = titleSync.runSelfTest() || {};
+                    for (const c of (Array.isArray(result.checks) ? result.checks : [])) {
                         log(`${c.ok ? 'PASS' : 'FAIL'} ${c.name}${c.detail ? `: ${c.detail}` : ''}`);
                     }
                     log(result.ok ? 'Self-test passed — safe to test with friend.' : 'Self-test failed — fix FAIL items before testing with friend.');
@@ -1355,7 +1359,8 @@ module.exports = function TitleChanger(mod) {
                 }
                 return;
             }
-            const result = titleSync.runSelfTest();
+            const result = titleSync.runSelfTest() || {};
+            if (!Array.isArray(result.checks)) result.checks = [{ name: 'sync', ok: false, detail: result.reason || 'unavailable' }];
             for (const c of result.checks) {
                 log(`${c.ok ? 'PASS' : 'FAIL'} ${c.name}${c.detail ? `: ${c.detail}` : ''}`);
             }
@@ -1382,18 +1387,34 @@ module.exports = function TitleChanger(mod) {
             log(`Imported ${count} favorite(s) (${mode}).`);
         };
 
-        ipcMain.on('tc-request-state', onRequestState);
-        ipcMain.on('tc-request-titles', onRequestTitles);
-        ipcMain.on('tc-refresh', onRefresh);
-        ipcMain.on('tc-select', onSelect);
-        ipcMain.on('tc-disable', onDisable);
-        ipcMain.on('tc-toggle-favorite', onToggleFavorite);
-        ipcMain.on('tc-set-sort', onSetSort);
-        ipcMain.on('tc-sync-connect', onSyncConnect);
-        ipcMain.on('tc-sync-disconnect', onSyncDisconnect);
-        ipcMain.on('tc-sync-test', onSyncTest);
-        ipcMain.on('tc-export-favorites', onExportFavorites);
-        ipcMain.on('tc-import-favorites', onImportFavorites);
+        // A mistake in a window action must not reach Electron: the official Toolbox shows
+        // "A JavaScript error occurred in the main process" and the game waits until OK is clicked.
+        const ipcRoutes = {
+            'tc-request-state': onRequestState,
+            'tc-request-titles': onRequestTitles,
+            'tc-refresh': onRefresh,
+            'tc-select': onSelect,
+            'tc-disable': onDisable,
+            'tc-toggle-favorite': onToggleFavorite,
+            'tc-set-sort': onSetSort,
+            'tc-sync-connect': onSyncConnect,
+            'tc-sync-disconnect': onSyncDisconnect,
+            'tc-sync-test': onSyncTest,
+            'tc-export-favorites': onExportFavorites,
+            'tc-import-favorites': onImportFavorites,
+        };
+        const ipcBound = {};
+        for (const [channel, handler] of Object.entries(ipcRoutes)) {
+            ipcBound[channel] = (...args) => {
+                try {
+                    handler(...args);
+                } catch (e) {
+                    try { log(`Window action failed (${channel}): ${(e && e.message) || e}`); } catch (_) {}
+                    try { console.error(`[title-changer] ${channel}:`, e); } catch (_) {}
+                }
+            };
+            ipcMain.on(channel, ipcBound[channel]);
+        }
 
         uiWindow.on('resize', schedulePersistUiGeometry);
         uiWindow.on('move', schedulePersistUiGeometry);
@@ -1408,18 +1429,7 @@ module.exports = function TitleChanger(mod) {
                 try { mod.clearTimeout(uiResizeSaveTimer); } catch (_) {}
                 uiResizeSaveTimer = null;
             }
-            ipcMain.removeListener('tc-request-state', onRequestState);
-            ipcMain.removeListener('tc-request-titles', onRequestTitles);
-            ipcMain.removeListener('tc-refresh', onRefresh);
-            ipcMain.removeListener('tc-select', onSelect);
-            ipcMain.removeListener('tc-disable', onDisable);
-            ipcMain.removeListener('tc-toggle-favorite', onToggleFavorite);
-            ipcMain.removeListener('tc-set-sort', onSetSort);
-            ipcMain.removeListener('tc-sync-connect', onSyncConnect);
-            ipcMain.removeListener('tc-sync-disconnect', onSyncDisconnect);
-            ipcMain.removeListener('tc-sync-test', onSyncTest);
-            ipcMain.removeListener('tc-export-favorites', onExportFavorites);
-            ipcMain.removeListener('tc-import-favorites', onImportFavorites);
+            for (const [channel, bound] of Object.entries(ipcBound)) ipcMain.removeListener(channel, bound);
             uiGeometryReady = false;
             uiWindow = null;
         });

@@ -1,5 +1,15 @@
 # Title Changer — Changelog
 
+## 2.9.4 (2026-12-15)
+
+### Fixed
+- **Test sync without Unicast** — the window's **Test sync** button crashed when Unicast was not installed (`result.checks is not iterable`). On the official Toolbox that showed "A JavaScript error occurred in the main process" and the game waited until OK was clicked. It now says "Unicast is not installed" in the window and in chat. `!title test` had the same crash.
+- **Unicast in any folder** — live sync only found Unicast in a folder named exactly `unicast`. A GitHub ZIP unpacks as `unicast-main`, so sync stayed off. Title Changer now finds the Unicast mod whatever its folder is called.
+- **`!title debug` without Unicast** — shows one line saying why sync is off instead of several `undefined` values.
+- **Window actions can no longer crash Toolbox** — if a window action fails (for example the window's page is already gone), Title Changer writes it to chat instead of letting the error reach Toolbox.
+
+---
+
 ## 2.9.3 (2026-12-15)
 
 ### Fixed
