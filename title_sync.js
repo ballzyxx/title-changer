@@ -326,8 +326,6 @@ function createTitleSync(mod, options) {
         if (key === TC_TITLE_KEY) {
             try { registry.updateUserKey?.(id, TC_TITLE_KEY, value); } catch (_) {}
             if (value == null) {
-                const prev = peers.get(id);
-                if (prev && prev.live && Date.now() - (prev.liveAt || 0) < 400) return;
                 if (peers.delete(id)) onPeerChange?.(id);
                 return;
             }

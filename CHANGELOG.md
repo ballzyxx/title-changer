@@ -1,5 +1,12 @@
 # Title Changer — Changelog
 
+## 2.9.5 (2026-12-15)
+
+### Fixed
+- **`!title off` on another player** — when someone turned their synced title off, you could keep seeing it until they left your view and came back. It happened when they turned it off within a quarter of a second of your side showing their title again (Title Changer shows it two more times, 80 and 250 ms later, and those still fired), or when they changed their title and turned it off right away (a "title off" that came within 0.4 s of their last title was ignored). Their own game title now comes back in both cases.
+
+---
+
 ## 2.9.4 (2026-12-15)
 
 ### Fixed

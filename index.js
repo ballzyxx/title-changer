@@ -584,7 +584,8 @@ module.exports = function TitleChanger(mod) {
         peerApplyLastAt.set(id, now);
 
         const gid = toPacketGameId(gameId);
-        const sendOnce = () => {
+        const sendOnce = (resend) => {
+            if (resend && peerAppliedTitles.get(id) !== title) return;
             try {
                 mod.send('S_APPLY_TITLE', 3, {
                     gameId: gid,
@@ -595,8 +596,8 @@ module.exports = function TitleChanger(mod) {
         };
         sendOnce();
         if (!sameTitle) {
-            mod.setTimeout(sendOnce, 80);
-            mod.setTimeout(sendOnce, 250);
+            mod.setTimeout(() => sendOnce(true), 80);
+            mod.setTimeout(() => sendOnce(true), 250);
         }
     }
 
