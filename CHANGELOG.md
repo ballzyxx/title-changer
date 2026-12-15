@@ -1,5 +1,17 @@
 # Title Changer — Changelog
 
+## 2.9.3 (2026-12-15)
+
+### Fixed
+- **`!title copy <name>`** copies that player's title. It always took the first name in the list, because Toolbox passes the name as a separate word.
+- **Synced titles only from your server** — a player from another server whose character has the same id number no longer gets their title shown on someone here.
+- **Titles and favorites are saved per server** — each character is saved under its server and name, so a character with the same name on another server keeps its own title. Characters saved by 2.9.2 and older keep their title: the old entry is copied the first time that name logs in on a server, and never removed.
+- **Achievement list** — sent again once per loading screen or title change instead of up to 9 times, and only your own: another player's achievement list keeps their title.
+- **Two game windows** — the second Title Changer no longer takes or removes the first one's Ctrl+Shift+T, and each Title Changer window only changes its own game (clicks in one window changed both).
+- **`!title debug`** shows other players' relay names as plain text.
+
+---
+
 ## 2.9.2 (2026-12-05)
 
 ### Changed

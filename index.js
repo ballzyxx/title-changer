@@ -90,6 +90,7 @@ module.exports = function TitleChanger(mod) {
         for (const k of Object.keys(DEFAULTS)) cfg[k] = fresh[k];
         desiredTitle = null;
         currentCharacterName = null;
+        currentProfileKey = null;
         wipeLocalCaches();
         try {
             if (typeof mod.saveSettings === 'function') mod.saveSettings();
@@ -97,6 +98,7 @@ module.exports = function TitleChanger(mod) {
     }
 
     let currentCharacterName = null;
+    let currentProfileKey = null;
     let currentSyncStatus = cfg.online === false ? 'disabled' : 'disconnected';
 
     let desiredTitle = cfg.desiredTitle !== undefined ? cfg.desiredTitle : null;
@@ -117,6 +119,7 @@ module.exports = function TitleChanger(mod) {
     let spyMode = false;
     let uiWindow = null;
     let uiHotkeyRegistered = false;
+    let uiHotkeyTakenLogged = false;
     let uiResizeSaveTimer = null;
     let uiGeometryReady = false;
     let titlesCache = titleData.loadTitlesFromFile();
@@ -134,6 +137,7 @@ module.exports = function TitleChanger(mod) {
     let refreshInFlight = false;
     const pendingLearn = new Set();
     let lastAchievementEvent = null;
+    let resendAchievementList = false;
     let titleSync = null;
     let onChangeZone = null;
     let zoneListenerRegistered = false;
@@ -170,19 +174,32 @@ module.exports = function TitleChanger(mod) {
             : [];
     }
 
+    // Each character's title and favorites are saved under "<server key>/<name>": the same name on
+    // two servers is two characters, and title ids differ per server. 2.9.2 and older saved them under
+    // the name only; such an entry is copied (never removed) the first time that name logs in on a server.
+    function profileKeyFor(name) {
+        return `${titleData.getConnectedServer(mod).key}/${name}`;
+    }
+
     function switchCharacter(name) {
         if (!name) return;
-        if (currentCharacterName && currentCharacterName !== name) {
-            cfg.perCharacter[currentCharacterName] = snapshotProfile();
+        const key = profileKeyFor(name);
+        if (currentProfileKey && currentProfileKey !== key) {
+            cfg.perCharacter[currentProfileKey] = snapshotProfile();
         }
         currentCharacterName = name;
-        if (cfg.perCharacter[name]) {
-            restoreProfile(cfg.perCharacter[name]);
+        currentProfileKey = key;
+        const legacy = cfg.perCharacter[name];
+        if (cfg.perCharacter[key]) {
+            restoreProfile(cfg.perCharacter[key]);
+        } else if (legacy && typeof legacy === 'object') {
+            restoreProfile(legacy);
+            cfg.perCharacter[key] = snapshotProfile();
         } else if (Object.keys(cfg.perCharacter).length === 0) {
-            cfg.perCharacter[name] = snapshotProfile();
+            cfg.perCharacter[key] = snapshotProfile();
         } else {
             restoreProfile({ desiredTitle: null, favorites: [] });
-            cfg.perCharacter[name] = snapshotProfile();
+            cfg.perCharacter[key] = snapshotProfile();
         }
         save();
         broadcastUiState();
@@ -190,8 +207,8 @@ module.exports = function TitleChanger(mod) {
 
     function save() {
         cfg.desiredTitle = desiredTitle;
-        if (currentCharacterName) {
-            cfg.perCharacter[currentCharacterName] = snapshotProfile();
+        if (currentProfileKey) {
+            cfg.perCharacter[currentProfileKey] = snapshotProfile();
         }
         try {
             if (typeof mod.saveSettings === 'function') mod.saveSettings();
@@ -249,6 +266,12 @@ module.exports = function TitleChanger(mod) {
         return patchPeerTitleFields(event);
     }
 
+    // Text other players control (their relay name and server key) goes into chat as plain text only:
+    // chat lines are HTML, so a name could otherwise carry links or markup.
+    function chatText(value) {
+        return String(value == null ? '' : value).replace(/[<>&"']/g, '').slice(0, 64);
+    }
+
     function titleNameFor(applyId) {
         const hit = titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.realTitle && t.name)
             || titlesCache.find((t) => Number(t.applyId) === Number(applyId) && t.kind === 'title' && t.name)
@@ -271,7 +294,10 @@ module.exports = function TitleChanger(mod) {
             return false;
         }
 
-        if (lastAchievementEvent) {
+        // The achievement list is big: send it once per loading screen or title change, not with every
+        // S_APPLY_TITLE of a burst, and only the newest list the server sent for this character.
+        if (resendAchievementList && lastAchievementEvent && sameGameId(lastAchievementEvent.gameId, myGameId)) {
+            resendAchievementList = false;
             try {
                 const pkt = Object.assign({}, lastAchievementEvent);
                 pkt.title = desiredTitle;
@@ -575,6 +601,7 @@ module.exports = function TitleChanger(mod) {
     }
 
     function applyTitleInstant() {
+        resendAchievementList = true;
         pushTitleToClient();
         mod.setTimeout(() => pushTitleToClient(), 150);
     }
@@ -677,7 +704,8 @@ module.exports = function TitleChanger(mod) {
             refreshGameId();
             if (myGameId && sameGameId(gameId, myGameId)) return;
             const id = normalizeGameId(gameId);
-            const peerTitle = title != null ? title : titleSync.getPeerTitle(gameId);
+            // getPeerTitle checks the peer is on this server: the same gameId on another server is someone else.
+            const peerTitle = titleSync.getPeerTitle(gameId);
             if (peerTitle == null) {
                 // Their synced title is gone: show the title the game gave them again.
                 if (id && peerAppliedTitles.delete(id)) {
@@ -731,6 +759,7 @@ module.exports = function TitleChanger(mod) {
     });
 
     mod.hook('S_LOAD_TOPO', '*', () => {
+        resendAchievementList = true;
         reapplyTitleIfNeeded();
     });
 
@@ -738,8 +767,8 @@ module.exports = function TitleChanger(mod) {
     const onLeaveGame = () => {
         // The saved list belongs to this character; don't resend it to the next one.
         lastAchievementEvent = null;
-        if (currentCharacterName) {
-            cfg.perCharacter[currentCharacterName] = snapshotProfile();
+        if (currentProfileKey) {
+            cfg.perCharacter[currentProfileKey] = snapshotProfile();
             save();
         }
     };
@@ -792,7 +821,13 @@ module.exports = function TitleChanger(mod) {
     });
 
     mod.hook('S_LOAD_ACHIEVEMENT_LIST', 2, HOOK_OPTS, (event, fake) => {
-        if (!fake) lastAchievementEvent = Object.assign({}, event);
+        // Only this character's own list: another player's list keeps its own title.
+        refreshGameId();
+        if (!myGameId || !sameGameId(event.gameId, myGameId)) return;
+        if (!fake) {
+            lastAchievementEvent = Object.assign({}, event);
+            resendAchievementList = false;
+        }
         if (desiredTitle !== null && patchTitleFields(event)) return true;
     });
 
@@ -836,7 +871,7 @@ module.exports = function TitleChanger(mod) {
         if (changed) return true;
     });
 
-    mod.command.add('title', (cmd) => {
+    mod.command.add('title', (cmd, ...args) => {
         if (cmd === undefined) {
             if (desiredTitle === null) {
                 mod.command.message('Title override: OFF');
@@ -853,7 +888,8 @@ module.exports = function TitleChanger(mod) {
 
         const cmdLower = cmd.toLowerCase();
         if (cmdLower.startsWith('copy')) {
-            const target = cmd.slice(4).trim();
+            // Toolbox passes every word as its own argument: "!title copy Bob" is ('copy', 'Bob').
+            const target = [cmd.slice(4), ...args].join(' ').trim();
             copyTitleFromPlayer(target, 'cmd');
             return;
         }
@@ -946,7 +982,7 @@ module.exports = function TitleChanger(mod) {
                     log(`loginCapture=${info.hasLoginCapture} serverKey=${info.serverKey} gameId=${info.gameId} title=${info.title}`);
                     log(`peers=${info.peerCount}`);
                     for (const p of info.peers || []) {
-                        log(`  peer ${p.name}: title ${p.title}${p.serverKey ? ` (${p.serverKey})` : ''}`);
+                        log(`  peer ${chatText(p.name)}: title ${chatText(p.title)}${p.serverKey ? ` (${chatText(p.serverKey)})` : ''}`);
                     }
                     if (!info.unicastRelayConnected) {
                         log('Fix: Unicast Online ON, enter world. Outfits: Unicast Online OFF then ON once.');
@@ -1089,15 +1125,14 @@ module.exports = function TitleChanger(mod) {
 
     function uiHotkeyAccel() { return UI_HOTKEY; }
 
+    // With two game windows each has its own Title Changer, and the hotkey belongs to whichever
+    // registered it first: never remove one this copy did not register.
     function unregisterUiHotkey() {
         const electron = getElectron();
         if (!electron || !electron.globalShortcut) return;
-        const accel = uiHotkeyAccel();
-        try {
-            if (electron.globalShortcut.isRegistered(accel)) {
-                electron.globalShortcut.unregister(accel);
-            }
-        } catch (_) {}
+        if (uiHotkeyRegistered) {
+            try { electron.globalShortcut.unregister(uiHotkeyAccel()); } catch (_) {}
+        }
         uiHotkeyRegistered = false;
     }
 
@@ -1108,11 +1143,8 @@ module.exports = function TitleChanger(mod) {
             return false;
         }
         const accel = uiHotkeyAccel();
-        unregisterUiHotkey();
+        if (uiHotkeyRegistered) return true;
         try {
-            if (electron.globalShortcut.isRegistered(accel)) {
-                electron.globalShortcut.unregister(accel);
-            }
             if (electron.globalShortcut.register(accel, toggleUi)) {
                 uiHotkeyRegistered = true;
                 log(`UI hotkey: ${accel}`);
@@ -1120,8 +1152,12 @@ module.exports = function TitleChanger(mod) {
             }
         } catch (e) {
             log(`UI hotkey ${accel}: ${e.message}`);
+            return false;
         }
-        log(`UI hotkey: could not register ${accel}. Use title ui`);
+        if (!uiHotkeyTakenLogged) {
+            uiHotkeyTakenLogged = true;
+            log(`UI hotkey: ${accel} is already used by another program or game window. Use title ui`);
+        }
         return false;
     }
 
@@ -1252,24 +1288,33 @@ module.exports = function TitleChanger(mod) {
             uiGeometryReady = true;
         });
 
-        const onRequestState = () => {
+        // ipcMain is shared by all windows (a second game window has its own Title Changer and window):
+        // every handler below only acts on messages from this window.
+        const uiContents = uiWindow.webContents;
+        const fromThisWindow = (evt) => !!evt && evt.sender === uiContents;
+
+        const onRequestState = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (uiWindow && !uiWindow.isDestroyed()) {
                 uiWindow.webContents.send('tc-state', buildUiState());
             }
         };
-        const onRequestTitles = () => {
+        const onRequestTitles = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (uiWindow && !uiWindow.isDestroyed()) {
                 uiWindow.webContents.send('tc-titles', titlesCache);
                 uiWindow.webContents.send('tc-state', buildUiState());
             }
         };
-        const onRefresh = async () => {
+        const onRefresh = async (evt) => {
+            if (!fromThisWindow(evt)) return;
             const result = await refreshTitlesFromServer('ui');
             if (uiWindow && !uiWindow.isDestroyed()) {
                 uiWindow.webContents.send('tc-refresh-result', result);
             }
         };
-        const onSelect = (_evt, payload) => {
+        const onSelect = (evt, payload) => {
+            if (!fromThisWindow(evt)) return;
             const row = (payload && typeof payload === 'object') ? payload : { id: payload };
             const val = parseInt(row.id, 10);
             if (isNaN(val)) return;
@@ -1277,27 +1322,33 @@ module.exports = function TitleChanger(mod) {
             const applyId = resolveApplyId(val, row.kind);
             log(`Title selected: ${row.name || val} (apply id ${applyId})`);
         };
-        const onDisable = () => {
+        const onDisable = (evt) => {
+            if (!fromThisWindow(evt)) return;
             setDesiredTitle(null, 'ui');
             log('Title override disabled.');
         };
-        const onToggleFavorite = (_evt, stringId) => {
+        const onToggleFavorite = (evt, stringId) => {
+            if (!fromThisWindow(evt)) return;
             toggleFavorite(stringId);
         };
-        const onSetSort = (_evt, sortBy) => {
+        const onSetSort = (evt, sortBy) => {
+            if (!fromThisWindow(evt)) return;
             if (typeof sortBy === 'string' && sortBy) {
                 cfg.sortBy = sortBy;
                 save();
                 broadcastUiState();
             }
         };
-        const onSyncConnect = () => {
+        const onSyncConnect = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (titleSync) titleSync.connect(false);
         };
-        const onSyncDisconnect = () => {
+        const onSyncDisconnect = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (titleSync) titleSync.disconnect();
         };
-        const onSyncTest = () => {
+        const onSyncTest = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (!titleSync || !titleSync.runSelfTest) {
                 if (uiWindow && !uiWindow.isDestroyed()) {
                     uiWindow.webContents.send('tc-sync-test-result', { ok: false, checks: [{ name: 'sync', ok: false, detail: 'unavailable' }] });
@@ -1314,6 +1365,7 @@ module.exports = function TitleChanger(mod) {
             }
         };
         const onExportFavorites = (evt) => {
+            if (!fromThisWindow(evt)) return;
             if (uiWindow && !uiWindow.isDestroyed()) {
                 uiWindow.webContents.send('tc-favorites-export', {
                     version: 1,
@@ -1322,7 +1374,8 @@ module.exports = function TitleChanger(mod) {
                 });
             }
         };
-        const onImportFavorites = (_evt, payload) => {
+        const onImportFavorites = (evt, payload) => {
+            if (!fromThisWindow(evt)) return;
             const mode = payload && payload.mode === 'replace' ? 'replace' : 'merge';
             const ids = payload && payload.favorites;
             const count = importFavorites(ids, mode);
